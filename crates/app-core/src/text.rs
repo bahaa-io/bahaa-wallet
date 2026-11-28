@@ -338,12 +338,16 @@ pub(crate) const LINK_ELSEWHERE: &str = "Link to another address";
 pub(crate) const UNLINK: &str = "Unlink";
 pub(crate) const RENEW: &str = "Renew";
 pub(crate) const LINK_TO_TEXT: &str = "The name will point to this address, so payments sent to the name go there. The name itself stays in this wallet.";
+pub(crate) const LINK_TO_OWN_TEXT: &str = "The name will point to this account, so payments sent to the name go there. That account signs the change too, so it must be one of yours. The name itself stays in this wallet.";
+pub(crate) const NOT_YOURS: &str = "Use one of your own accounts, it signs this change too";
+pub(crate) const BOTH_SIGN: &str =
+    "Both accounts sign this change: the one holding the name and the one it will point to.";
 pub(crate) const SET_PRIMARY: &str = "Set as my primary name";
 pub(crate) const PRIMARY_OF: &str = "Primary name of";
 pub(crate) const HELD_BY: &str = "Held by";
 pub(crate) const EXPIRES: &str = "Expires";
 pub(crate) const YOUR_NAMES: &str = "Your names";
-pub(crate) const NAMES_TEXT: &str = "Type a name one of your accounts holds, like alice.eth, alice.base.eth, alice.bnb or alice.ton, to see where it points and change it.";
+pub(crate) const NAMES_TEXT: &str = "Type a name one of your accounts holds, like alice.eth, alice.base.eth, alice.bnb, alice.sns or alice.ton, to see where it points and change it.";
 pub(crate) const LOOK_UP: &str = "Look it up";
 pub(crate) const FINDING_NAME: &str = "Looking up the name…";
 pub(crate) const POINTS_ELSEWHERE: &str = "On some networks this name points somewhere else or nowhere. Linking it sets every network this wallet knows.";

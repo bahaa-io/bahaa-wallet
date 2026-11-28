@@ -53,7 +53,7 @@ pub(crate) fn record_buttons(ctx: &Ctx<'_>, record: &NameRecord, primary: bool) 
             buttons.push(button(text::LINK_HERE, pick(LinkChoice::Here)));
         }
         buttons.push(button(text::LINK_ELSEWHERE, pick(LinkChoice::Elsewhere)));
-        if record.wallet.is_some() {
+        if record.wallet.is_some() && record.clearable {
             buttons.push(button(text::UNLINK, pick(LinkChoice::Clear)));
         }
         if record.renewable {
@@ -130,7 +130,15 @@ impl LinkTo {
     fn address(&self, ctx: &Ctx<'_>) -> Option<Result<Address, String>> {
         let typed = self.to.trim();
         let family = ctx.network(self.target.network())?.family();
-        (!typed.is_empty()).then(|| parse::address(typed, family))
+        (!typed.is_empty()).then(|| {
+            parse::address(typed, family).and_then(|address| {
+                if self.target.record.target_signs && mine(ctx, &address).is_none() {
+                    Err(text::NOT_YOURS.to_owned())
+                } else {
+                    Ok(address)
+                }
+            })
+        })
     }
 }
 
@@ -168,7 +176,14 @@ impl Screen for LinkTo {
         Page {
             id: PageId::LinkTo,
             title: text::link_title(&self.target.record.name),
-            text: Some(text::LINK_TO_TEXT.to_owned()),
+            text: Some(
+                if self.target.record.target_signs {
+                    text::LINK_TO_OWN_TEXT
+                } else {
+                    text::LINK_TO_TEXT
+                }
+                .to_owned(),
+            ),
             form: vec![to.into()],
             buttons: vec![button(text::CONTINUE, Action::Submit)],
             ..Page::default()
@@ -298,7 +313,12 @@ fn change_lines(draft: &LinkDraft, ctx: &Ctx<'_>) -> (Vec<Line>, Vec<Note>) {
         pointed(draft.record.wallet.as_ref()),
     ));
     match draft.link {
-        Link::To(to) => lines.push(line(text::WILL_POINT, pointed(Some(&to)))),
+        Link::To(to) => {
+            lines.push(line(text::WILL_POINT, pointed(Some(&to))));
+            if draft.record.target_signs && to != draft.record.owner {
+                notes.push(note(Level::Info, text::BOTH_SIGN));
+            }
+        }
         Link::Clear => lines.push(line(text::WILL_POINT, pointed(None))),
         Link::Renew | Link::Primary => {}
     }
