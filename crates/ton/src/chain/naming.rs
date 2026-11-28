@@ -167,6 +167,8 @@ impl TonChain {
             elsewhere: false,
             renewable: expires_at.is_some(),
             reversible: false,
+            clearable: true,
+            target_signs: false,
             expires_at,
         })
     }

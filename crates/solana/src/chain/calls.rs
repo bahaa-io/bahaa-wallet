@@ -12,13 +12,13 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use ruint::aliases::U256;
 use serde_json::{Value, json};
 
+use super::send::SIGNATURE_FEE;
 use super::{SolanaChain, bytes, signer};
 use crate::programs::{ASSOCIATED, BUDGET, MEMO, MEMO_V1, SYSTEM, TOKEN, TOKEN_2022, WRAPPED};
 use crate::rpc::{count, key, text};
 use crate::token::Scale;
 use crate::tx::{self, Key, MAX_TX, Wire};
 
-const SIGNATURE_FEE: u64 = 5_000;
 const APPROVE: u8 = 4;
 const SET_AUTHORITY: u8 = 6;
 const APPROVE_CHECKED: u8 = 13;
@@ -29,9 +29,9 @@ const SIGNATURE: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SolanaCall {
-    planned: PlannedCall,
-    message: Vec<u8>,
-    fee_max: Amount,
+    pub(super) planned: PlannedCall,
+    pub(super) message: Vec<u8>,
+    pub(super) fee_max: Amount,
 }
 
 impl SolanaCall {
@@ -111,7 +111,7 @@ impl SolanaChain {
 
     pub fn sign_call(&self, plan: &SolanaCall, seed: &Seed) -> Result<Signed, ChainError> {
         let key = signer(seed, plan.planned.account, &plan.planned.from)?;
-        let (bytes, signature) = tx::sign(&plan.message, &key);
+        let (bytes, signature) = tx::sign(&plan.message, &key)?;
         Ok(Signed {
             id: tx::id(&signature)?,
             bytes,
@@ -138,7 +138,7 @@ impl SolanaChain {
             call: Call {
                 to: Address::Solana(program),
                 value: amount(U256::ZERO, self.network.native.decimals)?,
-                data: tx::transaction(wire.message, &[0; SIGNATURE]),
+                data: tx::transaction(wire.message, &[[0; SIGNATURE]])?,
             },
             sequence: None,
         })

@@ -25,6 +25,7 @@ pub(crate) const SNS_ROOT: Key = id("58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPk
 pub(crate) const RECORD_V2_CLASS: Key = id("2pMnqHvei2N5oDcVGCRdZx48gqti199wr5CsyTTafsbo");
 pub(crate) const REVERSE_CLASS: Key = id("33m47vH6Eav6jr5Ry86XjhRft2jRBLDnDgPSHoquXi2Z");
 pub(crate) const NAME_OFFERS: Key = id("85iDfUvr3HJyLM2zcq5BXSiDvUWfw6cSE1FfNBo8Ap29");
+pub(crate) const RECORDS: Key = id("HP3D4D1ZCmohQGFVms2SS4LCANgJyksBf5s1F77FuFjZ");
 pub(crate) const SPL_COMPRESSION: Key = id("cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK");
 pub(crate) const MPL_COMPRESSION: Key = id("mcmt6YrQEMKw8Mw43FmpRLmf7BqRnFMKmAcbxE3xkAW");
 const SPL_NOOP: Key = id("noopb9bkMVfRPU8AsbpTUg8AQkHtKwMYZiFUjNRtMmV");
@@ -81,10 +82,7 @@ pub(crate) struct Shape {
 
 impl Shape {
     pub(crate) fn instructions(&self) -> Result<Vec<Instruction>, ChainError> {
-        let mut list = vec![
-            budget(UNIT_LIMIT, &self.limit.to_le_bytes()),
-            budget(UNIT_PRICE, &self.price.to_le_bytes()),
-        ];
+        let mut list = priced(self.limit, self.price).to_vec();
         let memo = self.memo.as_ref().map(|text| Instruction {
             program: MEMO,
             accounts: Vec::new(),
@@ -460,6 +458,13 @@ fn read_compressed(instruction: &Instruction) -> Option<(Key, Compressed)> {
     ))
 }
 
+pub(crate) fn priced(limit: u32, price: u64) -> [Instruction; 2] {
+    [
+        budget(UNIT_LIMIT, &limit.to_le_bytes()),
+        budget(UNIT_PRICE, &price.to_le_bytes()),
+    ]
+}
+
 fn budget(tag: u8, value: &[u8]) -> Instruction {
     let mut data = vec![tag];
     data.extend_from_slice(value);
@@ -470,7 +475,7 @@ fn budget(tag: u8, value: &[u8]) -> Instruction {
     }
 }
 
-fn meta(key: Key, signer: bool, writable: bool) -> Meta {
+pub(crate) fn meta(key: Key, signer: bool, writable: bool) -> Meta {
     Meta {
         key,
         signer,

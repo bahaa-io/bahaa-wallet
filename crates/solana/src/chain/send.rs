@@ -18,10 +18,10 @@ use crate::rpc::{self, Account, count, key, text};
 use crate::token::{Blocked, Mint, Scale, frozen, held, needs_memo};
 use crate::tx::{self, Key};
 
-const SIMULATION_LIMIT: u32 = 1_400_000;
-const SIGNATURE_FEE: u64 = 5_000;
+pub(super) const SIMULATION_LIMIT: u32 = 1_400_000;
+pub(super) const SIGNATURE_FEE: u64 = 5_000;
 const MAX_PRICE: u64 = 10_000_000;
-const MICRO: u128 = 1_000_000;
+pub(super) const MICRO: u128 = 1_000_000;
 const TOKEN_ACCOUNT: u64 = 165;
 const TOKEN_RECORD: u64 = 80;
 const COMPRESSED_FEE: u64 = 6_000;
@@ -439,7 +439,7 @@ impl SolanaChain {
         count(&reply["epoch"])
     }
 
-    async fn blockhash(&self) -> Result<Key, ChainError> {
+    pub(super) async fn blockhash(&self) -> Result<Key, ChainError> {
         let reply = self
             .rpc
             .call("getLatestBlockhash", json!([{"commitment": "confirmed"}]))
@@ -447,7 +447,7 @@ impl SolanaChain {
         key(&reply["value"]["blockhash"])
     }
 
-    async fn price(&self, writable: &[Key]) -> Result<Priority, ChainError> {
+    pub(super) async fn price(&self, writable: &[Key]) -> Result<Priority, ChainError> {
         let keys: Vec<String> = writable.iter().map(text).collect();
         let reply = self
             .rpc
@@ -458,7 +458,7 @@ impl SolanaChain {
 
     async fn simulate(&self, shape: &Shape, blockhash: Key) -> Result<u64, ChainError> {
         let message = tx::compile(shape.from, blockhash, &shape.instructions()?)?;
-        let unsigned = tx::transaction(&message, &[0; 64]);
+        let unsigned = tx::transaction(&message, &[[0; 64]])?;
         let reply = self
             .rpc
             .call(
@@ -718,7 +718,7 @@ impl Priority {
         Ok(Self(fees))
     }
 
-    fn price(&self, speed: Speed) -> Result<u64, ChainError> {
+    pub(super) fn price(&self, speed: Speed) -> Result<u64, ChainError> {
         let share = |percent: usize| {
             self.0
                 .get(self.0.len() * percent / 100)
@@ -807,7 +807,7 @@ mod tests {
             price: 0,
         };
         let message = tx::compile(from, blockhash, &shape.instructions().unwrap()).unwrap();
-        let (bytes, signature) = tx::sign(&message, &key);
+        let (bytes, signature) = tx::sign(&message, &key).unwrap();
         let signed = Signed {
             id: tx::id(&signature).unwrap(),
             bytes,
@@ -819,7 +819,7 @@ mod tests {
             "{reason}"
         );
         let stranger = ed25519_dalek::SigningKey::from_bytes(&[0x42; 32]);
-        let (forged, _) = tx::sign(&message, &stranger);
+        let (forged, _) = tx::sign(&message, &stranger).unwrap();
         for (bytes, expected) in [
             (&signed.bytes, "AccountNotFound"),
             (&forged, "SignatureFailure"),

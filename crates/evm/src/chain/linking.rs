@@ -273,6 +273,8 @@ impl EvmChain {
                 expires_at,
                 renewable: false,
                 reversible: true,
+                clearable: true,
+                target_signs: false,
             },
             keeper: Keeper::Ens(records),
         }))
@@ -375,6 +377,8 @@ impl EvmChain {
                 expires_at: Some(expires_at),
                 renewable: false,
                 reversible: true,
+                clearable: true,
+                target_signs: false,
             },
             keeper: Keeper::SpaceId {
                 registry: found.system.registry()?,
@@ -467,6 +471,8 @@ impl EvmChain {
                 expires_at: None,
                 renewable: false,
                 reversible: true,
+                clearable: true,
+                target_signs: false,
             },
             keeper: Keeper::Unstoppable(Entries {
                 registry,

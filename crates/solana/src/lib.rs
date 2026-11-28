@@ -10,5 +10,6 @@ mod token;
 mod tx;
 
 pub use chain::{
-    QUOTE_LIFE, SolanaCall, SolanaChain, SolanaPlan, derive, sns_normalize, swap_instruction,
+    QUOTE_LIFE, SolanaCall, SolanaChain, SolanaLinking, SolanaPlan, derive, sns_normalize,
+    swap_instruction,
 };

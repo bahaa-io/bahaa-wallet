@@ -50,6 +50,7 @@ struct Prepared {
     wallet: WalletId,
     chain: usize,
     plan: LinkPlan,
+    cosigner: Option<(WalletId, u32)>,
     expires: Instant,
 }
 
@@ -77,7 +78,7 @@ pub(super) struct Planned {
 
 enum Signing {
     Ton(Box<(Signed, bahaa_ton::DecodedBatch)>),
-    Evm(Vec<(Signed, bahaa_chain::DecodedCall, Amount)>),
+    Calls(Vec<(Signed, bahaa_chain::DecodedCall, Amount)>),
 }
 
 impl Worker {
@@ -155,6 +156,20 @@ impl Worker {
                 return;
             }
         };
+        let cosigner = match &linked.plan {
+            LinkPlan::Solana(linking) => linking
+                .cosigner
+                .map(|address| self.cosigner(planned.chain, &address))
+                .transpose(),
+            LinkPlan::Ton(_) | LinkPlan::Evm(_) => Ok(None),
+        };
+        let cosigner = match cosigner {
+            Ok(cosigner) => cosigner,
+            Err(err) => {
+                let _ = planned.reply.send(Err(err));
+                return;
+            }
+        };
         let now = Instant::now();
         self.naming.drafts.retain(|_, kept| kept.expires > now);
         while self.naming.drafts.len() >= MAX_LINKS {
@@ -163,7 +178,7 @@ impl Worker {
         self.naming.next += 1;
         let id = LinkId(self.naming.next);
         let calls = match &linked.plan {
-            LinkPlan::Ton(_) => 1,
+            LinkPlan::Ton(_) | LinkPlan::Solana(_) => 1,
             LinkPlan::Evm(calls) => calls.len(),
         };
         let draft = LinkDraft {
@@ -185,6 +200,7 @@ impl Worker {
                 wallet: planned.wallet,
                 chain: planned.chain,
                 plan: linked.plan,
+                cosigner,
                 expires: now + self.draft_ttl,
             },
         );
@@ -220,7 +236,12 @@ impl Worker {
             self.naming.drafts.remove(&id);
             return Err(EngineError::DraftExpired);
         }
-        let (wallet, chain, plan) = (prepared.wallet, prepared.chain, prepared.plan.clone());
+        let (wallet, chain, plan, cosigner) = (
+            prepared.wallet,
+            prepared.chain,
+            prepared.plan.clone(),
+            prepared.cosigner,
+        );
         let chains = Arc::clone(&self.chains);
         let signing = self
             .keyring(move |keyring| {
@@ -243,7 +264,23 @@ impl Worker {
                             Ok((signed, decoded, call.fee_max()))
                         })
                         .collect::<Result<Vec<_>, EngineError>>()
-                        .map(Signing::Evm),
+                        .map(Signing::Calls),
+                    LinkPlan::Solana(linking) => {
+                        let solana = chain.solana().ok_or(EngineError::UnknownNetwork)?;
+                        let other = cosigner
+                            .map(|(wallet, account)| {
+                                keyring.seed(wallet).map(|seed| (seed, account))
+                            })
+                            .transpose()?;
+                        let signed = solana.sign_link(linking, seed, other)?;
+                        let decoded = solana.decode_link(&signed)?;
+                        check_call(linking.call.planned(), &decoded)?;
+                        Ok(Signing::Calls(vec![(
+                            signed,
+                            decoded,
+                            linking.call.fee_max(),
+                        )]))
+                    }
                 }
             })
             .await?;
@@ -278,7 +315,7 @@ impl Worker {
                 )?;
                 vec![(tx, signed)]
             }
-            (Signing::Evm(calls), LinkPlan::Evm(_)) => calls
+            (Signing::Calls(calls), LinkPlan::Evm(_) | LinkPlan::Solana(_)) => calls
                 .into_iter()
                 .map(|(signed, decoded, fee_max)| {
                     let moved = (
@@ -316,7 +353,15 @@ impl Worker {
                 .map(|ton| vec![ton])
                 .ok_or(EngineError::UnknownNetwork);
         }
-        if lower.contains('@') || lower.ends_with(SNS_ENDING) || lower.ends_with(PAUSED_ENDING) {
+        if lower.ends_with(SNS_ENDING) {
+            return self
+                .chains
+                .iter()
+                .position(|chain| chain.family() == ChainFamily::Solana && !chain.network().testnet)
+                .map(|solana| vec![solana])
+                .ok_or(EngineError::UnknownNetwork);
+        }
+        if lower.contains('@') || lower.ends_with(PAUSED_ENDING) {
             return Err(ChainError::Unsupported("changing this kind of name yet").into());
         }
         let homes: Vec<usize> = bahaa_evm::name_homes(&lower)
@@ -327,6 +372,20 @@ impl Worker {
             return Err(EngineError::UnknownNetwork);
         }
         Ok(homes)
+    }
+
+    fn cosigner(&self, chain: usize, address: &Address) -> Result<(WalletId, u32), EngineError> {
+        let network = &self.chains[chain].network().id;
+        let family = self.chains[chain].family();
+        let account = self
+            .accounts
+            .iter()
+            .find(|account| account.address == *address && account.serves(network, family))
+            .ok_or(ChainError::Invalid(
+                "this name can point only to another account of this app, because that account signs the change too",
+            ))?;
+        self.spending(account.wallet, account.index, network)?;
+        Ok((account.wallet, account.index))
     }
 
     fn covered(&self) -> Vec<Network> {

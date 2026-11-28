@@ -11,7 +11,7 @@ use bahaa_chain::{
 use bahaa_config::{ChainKind, Coin, Feature, Network, Registry};
 use bahaa_crypto::Seed;
 use bahaa_evm::{EvmCall, EvmChain, EvmPlan};
-use bahaa_solana::{SolanaCall, SolanaChain, SolanaPlan};
+use bahaa_solana::{SolanaCall, SolanaChain, SolanaLinking, SolanaPlan};
 use bahaa_store::{CustomToken, Outgoing, Received, Scan, TrustedBlock, Watched};
 use bahaa_ton::{TonBatch, TonCall, TonChain, TonPlan};
 use bahaa_tron::{TronCall, TronChain, TronPlan};
@@ -84,6 +84,7 @@ pub(crate) struct Linked {
 pub(crate) enum LinkPlan {
     Ton(TonBatch),
     Evm(Vec<EvmCall>),
+    Solana(Box<SolanaLinking>),
 }
 
 #[derive(Clone)]
@@ -378,7 +379,8 @@ impl AnyChain {
         match self {
             Self::Ton(chain) => shielded(chain.find_name(name)).await,
             Self::Evm(chain) => Box::pin(shielded(chain.find_name(name, covered))).await,
-            Self::Tron(_) | Self::Solana(_) | Self::Bitcoin(_) => {
+            Self::Solana(chain) => shielded(chain.find_name(name)).await,
+            Self::Tron(_) | Self::Bitcoin(_) => {
                 Err(ChainError::Unsupported("changing names on this network"))
             }
         }
@@ -415,7 +417,17 @@ impl AnyChain {
                     plan: LinkPlan::Evm(linking.calls),
                 })
             }
-            Self::Tron(_) | Self::Solana(_) | Self::Bitcoin(_) => {
+            Self::Solana(chain) => {
+                let linking = shielded(chain.prepare_link(account, from, name, link)).await?;
+                Ok(Linked {
+                    record: linking.record.clone(),
+                    attach: None,
+                    returned: false,
+                    fee: linking.fee.clone(),
+                    plan: LinkPlan::Solana(Box::new(linking)),
+                })
+            }
+            Self::Tron(_) | Self::Bitcoin(_) => {
                 Err(ChainError::Unsupported("changing names on this network"))
             }
         }

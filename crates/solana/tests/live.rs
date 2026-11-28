@@ -2,9 +2,9 @@
 
 mod common;
 
-use bahaa_chain::{Chain, FeeItem, Transfer};
+use bahaa_chain::{Chain, ChainError, FeeItem, Link, Transfer};
 use bahaa_config::Registry;
-use bahaa_solana::SolanaChain;
+use bahaa_solana::{SolanaChain, SolanaLinking};
 use bahaa_types::Amount;
 use common::{AAPLX, BERN, FRIEND, address, native, usdc};
 
@@ -213,4 +213,75 @@ async fn live_sns_names_follow_records_owners_and_nft_holders() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+#[ignore = "runs SNS record changes from their real holders through simulateTransaction"]
+async fn live_sns_names_point_elsewhere_while_their_holders_keep_them() {
+    let chain = mainnet();
+    let elsewhere = address(FRIEND);
+    let passed = |planned: Result<SolanaLinking, ChainError>, signers: usize| match planned {
+        Ok(linking) => {
+            assert_eq!(linking.cosigner.is_some(), signers == 2);
+            assert_eq!(
+                linking.call.planned().call.data[0],
+                u8::try_from(signers).unwrap()
+            );
+            linking.fee.lines().len()
+        }
+        Err(ChainError::Insufficient { .. }) => 0,
+        Err(err) => panic!("{err}"),
+    };
+    let guide = "wallet-guide-6.sns";
+    let record = chain.find_name(guide).await.unwrap().unwrap();
+    assert_ne!(record.wallet, Some(record.owner));
+    assert!(!record.reversible && !record.clearable && record.target_signs);
+    assert!(record.expires_at.is_none());
+    passed(
+        chain
+            .prepare_link(0, &record.owner, guide, Link::To(elsewhere))
+            .await,
+        2,
+    );
+    assert!(matches!(
+        chain
+            .prepare_link(0, &record.owner, guide, Link::Clear)
+            .await,
+        Err(ChainError::Unsupported(_))
+    ));
+    assert!(matches!(
+        chain
+            .prepare_link(0, &record.owner, guide, Link::Primary)
+            .await,
+        Err(ChainError::Invalid(_))
+    ));
+    assert!(matches!(
+        chain
+            .prepare_link(0, &elsewhere, guide, Link::To(elsewhere))
+            .await,
+        Err(ChainError::Invalid(_))
+    ));
+    let bonfida = "bonfida.sns";
+    let record = chain.find_name(bonfida).await.unwrap().unwrap();
+    assert_eq!(record.wallet, Some(record.owner));
+    assert!(record.reversible);
+    let lines = passed(
+        chain
+            .prepare_link(0, &record.owner, bonfida, Link::To(elsewhere))
+            .await,
+        2,
+    );
+    assert!(lines == 0 || lines == 3, "a new record pays rent");
+    passed(
+        chain
+            .prepare_link(0, &record.owner, bonfida, Link::Primary)
+            .await,
+        1,
+    );
+    assert!(matches!(
+        chain
+            .prepare_link(0, &record.owner, bonfida, Link::Clear)
+            .await,
+        Err(ChainError::Invalid(_))
+    ));
 }

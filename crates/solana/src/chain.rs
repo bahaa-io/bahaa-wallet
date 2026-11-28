@@ -15,11 +15,13 @@ use ruint::aliases::U256;
 
 mod calls;
 mod incoming;
+mod naming;
 mod nfts;
 mod send;
 mod sns;
 
 pub use calls::{SolanaCall, swap_instruction};
+pub use naming::SolanaLinking;
 pub use send::SolanaPlan;
 pub use sns::normalize as sns_normalize;
 
@@ -267,7 +269,7 @@ impl Chain for SolanaChain {
 
     fn sign(&self, plan: &SolanaPlan, seed: &Seed) -> Result<Signed, ChainError> {
         let key = signer(seed, plan.transfer.account, &plan.transfer.from)?;
-        let (bytes, signature) = tx::sign(&plan.message, &key);
+        let (bytes, signature) = tx::sign(&plan.message, &key)?;
         Ok(Signed {
             id: tx::id(&signature)?,
             bytes,

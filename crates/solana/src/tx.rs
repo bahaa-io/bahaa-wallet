@@ -64,16 +64,27 @@ pub(crate) fn compile(
         }
     }
     metas.sort_by_key(|meta| (meta.key != payer, !meta.signer, !meta.writable, meta.key));
-    let signers = metas.iter().filter(|meta| meta.signer).count();
     let called = |meta: &&Meta| {
         instructions
             .iter()
             .any(|instruction| instruction.program == meta.key)
     };
-    if signers != 1 || metas.iter().filter(called).any(|meta| meta.writable) {
-        return Err(ChainError::Invalid("a transfer has one signer"));
+    if metas
+        .iter()
+        .filter(called)
+        .any(|meta| meta.writable || meta.signer)
+    {
+        return Err(ChainError::Invalid("a program can't sign or change itself"));
     }
-    let readonly = metas.iter().filter(|meta| !meta.writable).count();
+    let count = |signer: bool, writable: bool| {
+        u8::try_from(
+            metas
+                .iter()
+                .filter(|meta| meta.signer == signer && (writable || !meta.writable))
+                .count(),
+        )
+        .map_err(|_| ChainError::Invalid("too many accounts in one transaction"))
+    };
     let index = |key: &Key| -> Result<u8, ChainError> {
         metas
             .iter()
@@ -81,12 +92,8 @@ pub(crate) fn compile(
             .and_then(|at| u8::try_from(at).ok())
             .ok_or(ChainError::Invalid("too many accounts in one transaction"))
     };
-    let mut out = vec![
-        1,
-        0,
-        u8::try_from(readonly)
-            .map_err(|_| ChainError::Invalid("too many accounts in one transaction"))?,
-    ];
+    let signers = count(true, true)?;
+    let mut out = vec![signers, count(true, false)?, count(false, false)?];
     write_len(&mut out, metas.len())?;
     for meta in &metas {
         out.extend_from_slice(&meta.key);
@@ -102,7 +109,7 @@ pub(crate) fn compile(
         write_len(&mut out, instruction.data.len())?;
         out.extend_from_slice(&instruction.data);
     }
-    if out.len() + 1 + SIGNATURE > MAX_TX {
+    if out.len() + 1 + SIGNATURE * usize::from(signers) > MAX_TX {
         return Err(ChainError::Invalid(
             "the transaction is too large, shorten the memo",
         ));
@@ -110,21 +117,29 @@ pub(crate) fn compile(
     Ok(out)
 }
 
-pub(crate) fn sign(message: &[u8], key: &SigningKey) -> (Vec<u8>, [u8; SIGNATURE]) {
+pub(crate) fn sign(
+    message: &[u8],
+    key: &SigningKey,
+) -> Result<(Vec<u8>, [u8; SIGNATURE]), ChainError> {
     let signature = key.sign(message).to_bytes();
-    (transaction(message, &signature), signature)
+    Ok((transaction(message, &[signature])?, signature))
 }
 
 pub(crate) fn id(signature: &[u8; SIGNATURE]) -> Result<TxId, ChainError> {
     TxId::new(bs58::encode(signature).into_string())
 }
 
-pub(crate) fn transaction(message: &[u8], signature: &[u8; SIGNATURE]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(1 + SIGNATURE + message.len());
-    out.push(1);
-    out.extend_from_slice(signature);
+pub(crate) fn transaction(
+    message: &[u8],
+    signatures: &[[u8; SIGNATURE]],
+) -> Result<Vec<u8>, ChainError> {
+    let mut out = Vec::with_capacity(1 + SIGNATURE * signatures.len() + message.len());
+    write_len(&mut out, signatures.len())?;
+    for signature in signatures {
+        out.extend_from_slice(signature);
+    }
     out.extend_from_slice(message);
-    out
+    Ok(out)
 }
 
 pub(crate) struct Wire<'a> {
@@ -456,7 +471,7 @@ mod tests {
         let key = SigningKey::from_bytes(&[3; 32]);
         let signer = key.verifying_key().to_bytes();
         let message = compile(signer, [5; 32], &sample(signer, other, program)).unwrap();
-        let (bytes, signature) = sign(&message, &key);
+        let (bytes, signature) = sign(&message, &key).unwrap();
         let parsed = parse(&bytes).unwrap();
         assert_eq!(parsed.signature, signature);
         assert_eq!(parsed.payer, signer);
@@ -468,14 +483,20 @@ mod tests {
     }
 
     #[test]
-    fn a_transfer_has_exactly_one_signer() {
+    fn a_second_signer_compiles_but_never_reads_as_a_transfer() {
         let program = [9; 32];
         let two = [Instruction {
             program,
             accounts: vec![meta([2; 32], true, false)],
             data: Vec::new(),
         }];
-        assert!(compile([1; 32], [0; 32], &two).is_err());
+        let message = compile([1; 32], [0; 32], &two).unwrap();
+        assert_eq!(message[..3], [2, 1, 1]);
+        assert_eq!(message[4..36], [1; 32]);
+        assert_eq!(message[36..68], [2; 32]);
+        let signed = transaction(&message, &[[0; SIGNATURE]; 2]).unwrap();
+        assert_eq!(signed[0], 2);
+        assert!(parse(&signed).is_err());
         let writable_program = [Instruction {
             program,
             accounts: vec![meta(program, false, true)],
@@ -500,7 +521,7 @@ mod tests {
             data: vec![1, 2, 3],
         }];
         let message = compile(signer, [5; 32], &instructions).unwrap();
-        let (bytes, _) = sign(&message, &key);
+        let (bytes, _) = sign(&message, &key).unwrap();
         assert!(parse(&bytes).is_ok());
         let mut edited = bytes.clone();
         let last = edited.len() - 1;

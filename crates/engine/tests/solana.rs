@@ -7,16 +7,20 @@ use std::time::Duration;
 
 use bahaa_config::Registry;
 use bahaa_crypto::SecretString;
+use bahaa_engine::naming::Link;
 use bahaa_engine::swap::{Method, Providers, SwapStatus};
 use bahaa_engine::{
     Engine, Event, SendRequest, SentKind, SentStatus, SolanaPath, Spend, SwapRequest, WalletId,
     WalletKind,
 };
+use bahaa_engine::{LinkRequest, NetworkId};
 use bahaa_types::{Address, Amount, AssetId, ChainFamily};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use common::{Scratch, config, result, settled, until};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 const PHRASE: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -31,6 +35,55 @@ const TOKEN_2022: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 #[derive(Default)]
 struct Ledger {
     sent: Vec<String>,
+}
+
+const NAME_SERVICE: &str = "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX";
+const SNS_ROOT: &str = "58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx";
+
+fn derived(seeds: &[&[u8]], program: &[u8; 32]) -> [u8; 32] {
+    (0..=255u8)
+        .rev()
+        .find_map(|bump| {
+            let mut hash = Sha256::new();
+            for seed in seeds {
+                hash.update(seed);
+            }
+            hash.update([bump]);
+            hash.update(program);
+            hash.update(b"ProgramDerivedAddress");
+            let found: [u8; 32] = hash.finalize().into();
+            ed25519_dalek::VerifyingKey::from_bytes(&found)
+                .is_err()
+                .then_some(found)
+        })
+        .unwrap()
+}
+
+fn alice() -> [u8; 32] {
+    let hashed: [u8; 32] = Sha256::new()
+        .chain_update(b"SPL Name Service")
+        .chain_update(b"alice")
+        .finalize()
+        .into();
+    derived(&[&hashed, &[0; 32], &key(SNS_ROOT)], &key(NAME_SERVICE))
+}
+
+fn named(data: Vec<u8>) -> Value {
+    let space = data.len();
+    json!({"lamports": 1_670_000, "owner": NAME_SERVICE, "executable": false, "data": [STANDARD.encode(data), "base64"], "space": space})
+}
+
+fn registry() -> Value {
+    named([key(SNS_ROOT), key(OWNER), [0; 32]].concat())
+}
+
+fn linked_record(target: [u8; 32]) -> Value {
+    let mut data = vec![0; 96];
+    data.extend([1, 0, 1, 0, 32, 0, 0, 0]);
+    data.extend(key(OWNER));
+    data.extend(target);
+    data.extend(target);
+    named(data)
 }
 
 fn account(lamports: u64) -> Value {
@@ -54,11 +107,12 @@ fn answer(ledger: &Mutex<Ledger>, call: &Value) -> Value {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|key| match key.as_str().unwrap() {
+                .map(|asked| match asked.as_str().unwrap() {
                     OWNER => account(1_250_000_000),
                     FRIEND => account(1),
                     USDT | USDC => mint(TOKEN, 6),
                     PYUSD => mint(TOKEN_2022, 6),
+                    other if key(other) == alice() => registry(),
                     _ => Value::Null,
                 })
                 .collect();
@@ -75,6 +129,16 @@ fn answer(ledger: &Mutex<Ledger>, call: &Value) -> Value {
         "getSignaturesForAddress" => json!([]),
         "getAssetsByOwner" => json!({"total": 0, "limit": 1000, "page": 1, "items": []}),
         "simulateTransaction" if params[1]["innerInstructions"] == true => swap_simulation(),
+        "simulateTransaction" if params[1]["accounts"].is_object() => {
+            let bytes = STANDARD.decode(params[0].as_str().unwrap()).unwrap();
+            let message = &bytes[1 + 64 * usize::from(bytes[0])..];
+            let after = if message[0] == 2 {
+                linked_record(message[36..68].try_into().unwrap())
+            } else {
+                Value::Null
+            };
+            json!({"context": {"slot": 1}, "value": {"err": null, "logs": [], "unitsConsumed": 54_000, "accounts": [after]}})
+        }
         "simulateTransaction" => {
             json!({"context": {"slot": 1}, "value": {"err": null, "logs": [], "unitsConsumed": 450}})
         }
@@ -368,4 +432,67 @@ async fn a_jupiter_swap_is_checked_by_simulation_signed_sent_and_settled() {
     .unwrap();
     assert_eq!(done.provider, "jupiter");
     assert_eq!(done.reference, tx.id);
+}
+
+#[tokio::test]
+async fn an_sns_name_points_to_another_own_account_and_both_accounts_sign() {
+    let (_scratch, engine, ledger) = started().await;
+    let wallet = engine
+        .import(SecretString::from(PHRASE), SecretString::from(""))
+        .await
+        .unwrap();
+    let accounts = engine.add_account(wallet).await.unwrap();
+    let second = accounts
+        .iter()
+        .find(|account| account.family == ChainFamily::Solana && account.index == 1)
+        .unwrap()
+        .address;
+    let Address::Solana(target) = second else {
+        panic!("not a Solana account")
+    };
+    let record = engine.find_name("Alice.sns".to_owned()).await.unwrap();
+    assert_eq!(record.owner.to_string(), OWNER);
+    assert_eq!(record.wallet, Some(record.owner));
+    assert!(record.target_signs && !record.clearable && record.reversible);
+    let solana: NetworkId = "solana".parse().unwrap();
+    let request = |link| LinkRequest {
+        wallet,
+        account: 0,
+        network: solana.clone(),
+        name: "alice.sns".to_owned(),
+        link,
+    };
+    let stranger = Address::parse(ChainFamily::Solana, FRIEND).unwrap();
+    let refused = engine
+        .prepare_link(request(Link::To(stranger)))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("signs the change too"),
+        "{refused}"
+    );
+    let draft = engine
+        .prepare_link(request(Link::To(second)))
+        .await
+        .unwrap();
+    assert_eq!(draft.calls, 1);
+    assert_eq!(draft.fee.expected().to_string(), "0.001680065");
+    let sent = engine
+        .confirm_link(draft.id, SecretString::from("pw"))
+        .await
+        .unwrap();
+    assert_eq!(sent.kind, SentKind::Name);
+    assert_eq!(sent.name.as_deref(), Some("alice.sns"));
+    let bytes = STANDARD.decode(&ledger.lock().unwrap().sent[0]).unwrap();
+    assert_eq!(bytes[0], 2);
+    let message = &bytes[129..];
+    assert_eq!(message[0], 2);
+    for (at, signer) in [key(OWNER), target].iter().enumerate() {
+        assert_eq!(&message[4 + at * 32..36 + at * 32], signer);
+        let signature = Signature::from_slice(&bytes[1 + at * 64..65 + at * 64]).unwrap();
+        VerifyingKey::from_bytes(signer)
+            .unwrap()
+            .verify_strict(message, &signature)
+            .unwrap();
+    }
 }

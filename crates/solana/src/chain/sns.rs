@@ -25,8 +25,30 @@ const SUBDOMAIN: u8 = 0;
 const SNS: &str = ".sns";
 const MAX_NAME: usize = 64;
 
+pub(super) struct SnsName {
+    pub(super) domain: Key,
+    pub(super) owner: Key,
+    pub(super) wrapped: bool,
+    pub(super) target: Key,
+    pub(super) record: Key,
+    pub(super) posted: bool,
+    pub(super) v1: Option<Key>,
+}
+
 impl SolanaChain {
     pub async fn sns_address(&self, name: &str) -> Result<Option<Address>, ChainError> {
+        let Some(found) = self.sns_name(name).await? else {
+            return Ok(None);
+        };
+        if VerifyingKey::from_bytes(&found.target).is_err() {
+            return Err(ChainError::Invalid(
+                "this name belongs to a program account, not a wallet",
+            ));
+        }
+        Ok(Some(Address::Solana(found.target)))
+    }
+
+    pub(super) async fn sns_name(&self, name: &str) -> Result<Option<SnsName>, ChainError> {
         let domain = domain_key(name)?;
         let keys = [
             derived(&[b"nft_record", &domain], &NAME_TOKENIZER)?,
@@ -47,19 +69,27 @@ impl SolanaChain {
         let nft = found[0].as_ref().filter(|account| {
             account.owner == NAME_TOKENIZER && account.data.first() == Some(&ACTIVE_NFT)
         });
-        let target = match nft {
-            Some(nft) => self.holder(&nft.data).await?,
-            None => match v2_target(found[2].as_ref(), &owner)? {
-                Some(target) => target,
-                None => v1_target(found[1].as_ref(), &keys[1], &owner).unwrap_or(owner),
-            },
+        let v1 = v1_target(found[1].as_ref(), &keys[1], &owner);
+        let (target, wrapped) = match nft {
+            Some(nft) => (self.holder(&nft.data).await?, true),
+            None => (
+                v2_target(found[2].as_ref(), &owner)?
+                    .or(v1)
+                    .unwrap_or(owner),
+                false,
+            ),
         };
-        if VerifyingKey::from_bytes(&target).is_err() {
-            return Err(ChainError::Invalid(
-                "this name belongs to a program account, not a wallet",
-            ));
-        }
-        Ok(Some(Address::Solana(target)))
+        Ok(Some(SnsName {
+            domain,
+            owner,
+            wrapped,
+            target,
+            record: keys[2],
+            posted: found[2]
+                .as_ref()
+                .is_some_and(|account| account.owner == NAME_SERVICE),
+            v1,
+        }))
     }
 
     pub async fn sns_primary(&self, owner: &Key) -> Result<Option<String>, ChainError> {
@@ -181,7 +211,7 @@ fn reversed(account: Option<&Account>) -> Option<String> {
     String::from_utf8(data.get(4..4 + length)?.to_vec()).ok()
 }
 
-fn v2_target(record: Option<&Account>, owner: &Key) -> Result<Option<Key>, ChainError> {
+pub(super) fn v2_target(record: Option<&Account>, owner: &Key) -> Result<Option<Key>, ChainError> {
     let Some(data) = record
         .filter(|account| account.owner == NAME_SERVICE)
         .and_then(|account| account.data.get(HEADER..))
