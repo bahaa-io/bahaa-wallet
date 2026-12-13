@@ -419,12 +419,22 @@ fn routes_far_below_market_are_refused_and_unpriced_ones_go_after_priced_ones() 
         Charged::Extra,
     )];
     quotes.push(unpriced);
+    let mut loose = quotes[0].clone();
+    loose.provider = "loose";
+    loose.minimum = Amount::parse("2000", 6).unwrap();
+    quotes.push(loose);
     let ranked = rank(quotes, prices(&[(ETH, "2285"), (ETH_USDC, "1")]), 2);
-    assert_eq!(providers(&ranked), ["fair", "unpriced", "greedy", "broken"]);
+    assert_eq!(
+        providers(&ranked),
+        ["fair", "unpriced", "greedy", "broken", "loose"]
+    );
     assert!(ranked[0].refused.is_none());
     assert_eq!(ranked[1].cautions, [Caution::Unpriced]);
     assert_eq!(ranked[2].refused, Some(Refusal::BelowMarket(1203)));
     assert_eq!(ranked[3].refused, Some(Refusal::Inconsistent));
+    assert_eq!(ranked[4].refused, Some(Refusal::Inconsistent));
+    let unpriced_loose = rank(vec![ranked[4].route.clone()], |_| None, 2);
+    assert_eq!(unpriced_loose[0].refused, Some(Refusal::Inconsistent));
 }
 
 #[test]

@@ -11,6 +11,11 @@ const NOW: u64 = 1_793_735_000;
 
 async fn thorchain() -> Thorchain {
     let inbound: Value = serde_json::from_str(INBOUND).unwrap();
+    thorchain_seen(inbound).await
+}
+
+async fn thorchain_seen(witnessed: Value) -> Thorchain {
+    let inbound: Value = serde_json::from_str(INBOUND).unwrap();
     let quote: Value = serde_json::from_str(QUOTE).unwrap();
     let url = serve(move |request| {
         if request.path().contains("inbound_addresses") {
@@ -20,8 +25,10 @@ async fn thorchain() -> Thorchain {
         }
     })
     .await;
+    let witness = serve(move |_| Reply::json(200, &witnessed)).await;
     let mut config = Providers::builtin().unwrap().thorchain;
     config.url = url;
+    config.witnesses = vec![witness];
     Thorchain::new(&config, reqwest::Client::new()).unwrap()
 }
 
@@ -69,5 +76,22 @@ async fn an_amount_under_the_recommended_minimum_is_refused() {
     assert!(
         matches!(&refused, SwapError::Refused(text) if text.contains("at least 0.00261555 ETH")),
         "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn a_vault_another_node_does_not_list_is_refused() {
+    let mut witnessed: Value = serde_json::from_str(INBOUND).unwrap();
+    for entry in witnessed.as_array_mut().unwrap() {
+        entry["address"] = Value::from("0x1111111111111111111111111111111111111111");
+    }
+    let refused = thorchain_seen(witnessed)
+        .await
+        .quote(&request("0.1"), NOW)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        SwapError::Untrusted("THORChain nodes disagree on where to deposit")
     );
 }

@@ -41,6 +41,7 @@ pub struct ThorchainConfig {
     pub network: NetworkId,
     pub assets: BTreeMap<AssetId, ThorAsset>,
     pub routers: BTreeMap<String, String>,
+    pub witnesses: Vec<Url>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

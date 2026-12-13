@@ -57,7 +57,8 @@ fn judge(route: Route, price: &impl Fn(&AssetId) -> Option<Price>, places: u8) -
         && route
             .minimum
             .partial_cmp(&route.expected)
-            .is_some_and(Ordering::is_le);
+            .is_some_and(Ordering::is_le)
+        && shortfall(route.expected, route.minimum) <= REFUSE_BPS;
     if !consistent {
         return Ranked {
             route,

@@ -648,6 +648,7 @@
   },
   "thorchain": {
     "url": "https://gateway.liquify.com/chain/thorchain_api/",
+    "witnesses": ["https://thorchain-thornode-lb-1.thorwallet.org/"],
     "network": "bitcoin",
     "assets": {
       "bitcoin": {

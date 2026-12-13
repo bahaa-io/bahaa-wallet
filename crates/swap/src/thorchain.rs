@@ -26,6 +26,7 @@ pub struct Thorchain {
     network: NetworkId,
     assets: BTreeMap<AssetId, ThorAsset>,
     routers: BTreeMap<String, Address>,
+    witnesses: Vec<Url>,
 }
 
 struct Pool {
@@ -44,12 +45,18 @@ impl Thorchain {
                     .map_err(|_| SwapError::Untrusted("the built-in THORChain routers are broken"))
             })
             .collect::<Result<_, _>>()?;
+        if config.witnesses.is_empty() {
+            return Err(SwapError::Untrusted(
+                "THORChain needs a second node to check its vaults",
+            ));
+        }
         Ok(Self {
             client,
             base: config.url.clone(),
             network: config.network.clone(),
             assets: config.assets.clone(),
             routers,
+            witnesses: config.witnesses.clone(),
         })
     }
 
@@ -164,16 +171,14 @@ impl Thorchain {
     }
 
     async fn pool(&self, source: &str, target: &str) -> Result<Pool, SwapError> {
-        let url = self
-            .base
-            .join("thorchain/inbound_addresses")
-            .map_err(|_| unreadable())?;
-        let listed = fetch(self.client.get(url)).await?;
-        let entry = |chain: &str| {
-            listed
-                .as_array()
-                .and_then(|entries| entries.iter().find(|entry| entry["chain"] == chain))
-        };
+        let (listed, witnessed) = futures_util::future::try_join(
+            self.inbound(&self.base),
+            futures_util::future::try_join_all(
+                self.witnesses.iter().map(|witness| self.inbound(witness)),
+            ),
+        )
+        .await?;
+        let entry = |chain: &str| entry(&listed, chain);
         let open = |chain: &str| {
             entry(chain).is_some_and(|entry| {
                 ["halted", "chain_trading_paused", "global_trading_paused"]
@@ -186,23 +191,48 @@ impl Thorchain {
                 "THORChain has paused trading on this network".to_owned(),
             ));
         }
-        let source_entry = entry(source).ok_or_else(unreadable)?;
-        let evm = |field: &str| match source_entry[field]
-            .as_str()
-            .map(|text| Address::parse(ChainFamily::Evm, &text.to_ascii_lowercase()))
-        {
-            Some(Ok(Address::Evm(bytes))) => Ok(bytes),
-            _ => Err(unreadable()),
-        };
-        let router = evm("router")?;
-        if self.routers.get(source) != Some(&Address::Evm(router)) {
+        let pool = vault(&listed, source)?;
+        if self.routers.get(source) != Some(&Address::Evm(pool.router)) {
             return Err(SwapError::Untrusted("THORChain lists an unknown router"));
         }
-        Ok(Pool {
-            vault: evm("address")?,
-            router,
-        })
+        for listing in &witnessed {
+            let seen = vault(listing, source)?;
+            if seen.vault != pool.vault || seen.router != pool.router {
+                return Err(SwapError::Untrusted(
+                    "THORChain nodes disagree on where to deposit",
+                ));
+            }
+        }
+        Ok(pool)
     }
+
+    async fn inbound(&self, base: &Url) -> Result<Value, SwapError> {
+        let url = base
+            .join("thorchain/inbound_addresses")
+            .map_err(|_| unreadable())?;
+        fetch(self.client.get(url)).await
+    }
+}
+
+fn entry<'a>(listed: &'a Value, chain: &str) -> Option<&'a Value> {
+    listed
+        .as_array()
+        .and_then(|entries| entries.iter().find(|entry| entry["chain"] == chain))
+}
+
+fn vault(listed: &Value, chain: &str) -> Result<Pool, SwapError> {
+    let found = entry(listed, chain).ok_or_else(unreadable)?;
+    let evm = |field: &str| match found[field]
+        .as_str()
+        .map(|text| Address::parse(ChainFamily::Evm, &text.to_ascii_lowercase()))
+    {
+        Some(Ok(Address::Evm(bytes))) => Ok(bytes),
+        _ => Err(unreadable()),
+    };
+    Ok(Pool {
+        vault: evm("address")?,
+        router: evm("router")?,
+    })
 }
 
 fn order(
