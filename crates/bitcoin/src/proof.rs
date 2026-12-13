@@ -86,6 +86,14 @@ pub(crate) fn has_work(header: &Header, limit: u32) -> bool {
     !target.is_zero() && target <= ceiling && U256::from_be_bytes(hash) <= target
 }
 
+pub(crate) fn floor(checkpoint: &BlockCheckpoint, header: &Header, limit: u32) -> Option<u32> {
+    if block_hash(header) != Some(checkpoint.hash) {
+        return None;
+    }
+    let easiest = target(bits(header))?.saturating_mul(U256::from(4u8));
+    Some(compact(easiest.min(target(limit)?)))
+}
+
 pub(crate) fn proves(header: &Header, txid: &Hash, branch: &[Hash], pos: u64) -> bool {
     let mut node = shown(*txid);
     let mut at = pos;
@@ -236,6 +244,22 @@ mod tests {
             retarget(time(&opening), time(closing), bits(closing), MAINNET_LIMIT),
             Some(bits(&headers[boundary]))
         );
+    }
+
+    #[test]
+    fn headers_after_the_checkpoint_need_a_quarter_of_its_work() {
+        let (start, list) = mainnet();
+        let checkpoint = BlockCheckpoint {
+            height: start,
+            hash: block_hash(&list[0]).unwrap(),
+        };
+        let least = floor(&checkpoint, &list[0], MAINNET_LIMIT).unwrap();
+        assert!(list.iter().all(|header| has_work(header, least)));
+        assert!(target(least) > target(bits(&list[0])));
+        assert_eq!(floor(&checkpoint, &list[1], MAINNET_LIMIT), None);
+        let mut weak = list[3];
+        weak[BITS].copy_from_slice(&MAINNET_LIMIT.to_le_bytes());
+        assert!(!has_work(&weak, least));
     }
 
     #[test]

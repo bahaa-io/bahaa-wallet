@@ -2,11 +2,12 @@ use std::collections::{HashMap, HashSet};
 
 use bahaa_chain::ChainError;
 use bahaa_config::{BlockCheckpoint, ChainKind, RETARGET_BLOCKS};
+use bahaa_types::Address;
 
 use super::account::{Coin, script};
 use super::{BitcoinChain, spent};
 use crate::header::block_hash;
-use crate::proof::{Header, Headers, has_work, proves, unproven};
+use crate::proof::{Header, Headers, floor, has_work, proves, unproven};
 use crate::script::{commits_value, locking};
 use crate::tx::{Hash, Outpoint};
 
@@ -18,7 +19,7 @@ const MAX_REWINDS: usize = 3;
 pub(crate) struct Trusted {
     headers: Option<Headers>,
     proven: HashSet<(Hash, u64)>,
-    coins: HashSet<Outpoint>,
+    coins: HashSet<(Outpoint, u64, Address)>,
 }
 
 impl Trusted {
@@ -36,7 +37,7 @@ impl BitcoinChain {
                 .iter()
                 .filter(|coin| {
                     let signed_value = script(&coin.address).is_ok_and(commits_value);
-                    (coin.height > 0 || !signed_value) && !trusted.coins.contains(&coin.outpoint)
+                    (coin.height > 0 || !signed_value) && !trusted.coins.contains(&proven(coin))
                 })
                 .collect()
         };
@@ -68,7 +69,7 @@ impl BitcoinChain {
         self.prove(&items).await?;
         self.trusted()
             .coins
-            .extend(confirmed.iter().map(|coin| coin.outpoint));
+            .extend(confirmed.into_iter().map(proven));
         Ok(())
     }
 
@@ -117,14 +118,38 @@ impl BitcoinChain {
             .map(|(height, _)| *height)
             .collect();
         if !missing.is_empty() {
+            let recent = missing.iter().any(|height| *height >= checkpoint.height);
+            let mut asked = missing.clone();
+            if recent {
+                asked.push(checkpoint.height);
+            }
+            let mut fetched = self
+                .sources
+                .headers(&asked)
+                .await?
+                .into_iter()
+                .map(|bytes| Header::try_from(bytes).map_err(|_| ChainError::malformed()))
+                .collect::<Result<Vec<Header>, ChainError>>()?;
             let (_, limit) = self.consensus()?;
-            let mut fetched = self.sources.headers(&missing).await?.into_iter();
-            for slot in found.iter_mut().filter(|slot| slot.is_none()) {
-                let header: Header = fetched
-                    .next()
-                    .and_then(|bytes| bytes.try_into().ok())
-                    .ok_or_else(ChainError::malformed)?;
-                if !has_work(&header, limit) {
+            let floor = if recent {
+                let pinned = fetched.pop().ok_or_else(ChainError::malformed)?;
+                floor(&checkpoint, &pinned, limit)
+                    .ok_or_else(|| unproven("the checkpoint block"))?
+            } else {
+                limit
+            };
+            let mut fetched = fetched.into_iter();
+            for (height, slot) in heights.iter().zip(found.iter_mut()) {
+                if slot.is_some() {
+                    continue;
+                }
+                let header = fetched.next().ok_or_else(ChainError::malformed)?;
+                let least = if *height >= checkpoint.height {
+                    floor
+                } else {
+                    limit
+                };
+                if !has_work(&header, least) {
                     return Err(unproven("the work in a block header"));
                 }
                 *slot = Some(header);
@@ -201,4 +226,8 @@ impl BitcoinChain {
             _ => Err(ChainError::Invalid("not a Bitcoin network")),
         }
     }
+}
+
+fn proven(coin: &Coin) -> (Outpoint, u64, Address) {
+    (coin.outpoint, coin.value, coin.address)
 }

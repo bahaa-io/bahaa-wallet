@@ -459,3 +459,18 @@ async fn each_speed_is_quoted_with_its_own_fee_and_wait() {
         Err(ChainError::Invalid(_))
     ));
 }
+
+#[tokio::test]
+async fn a_proven_coin_listed_again_with_another_value_is_checked_again() {
+    let (chain, _, ledger) = started(funded()).await;
+    chain.derive(&seed(), 0).unwrap();
+    chain.balances(&address(FIRST), &[native()]).await.unwrap();
+    for coins in ledger.lock().unwrap().unspent.values_mut() {
+        coins[0]["value"] = 1_000.into();
+    }
+    let failed = chain
+        .balances(&address(FIRST), &[native()])
+        .await
+        .unwrap_err();
+    assert!(failed.to_string().contains("could not prove"), "{failed}");
+}
