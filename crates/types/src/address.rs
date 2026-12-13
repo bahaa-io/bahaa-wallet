@@ -17,6 +17,7 @@ pub(crate) const TON_FRIENDLY_LEN: usize = 48;
 pub(crate) const TRON_LEN: usize = 34;
 const ALIKE_START: usize = 4;
 const ALIKE_END: usize = 4;
+const ALIKE_TAIL: usize = 6;
 const TON_FLAG_CHARS: usize = 2;
 const SOLANA_MAX_CHARS: usize = 44;
 const BITCOIN_MAX_CHARS: usize = 90;
@@ -427,10 +428,14 @@ fn tron_base58(bytes: &[u8; 20]) -> String {
 }
 
 fn same_ends(mine: &str, theirs: &str) -> bool {
-    mine.len() == theirs.len()
-        && mine.len() >= ALIKE_START + ALIKE_END
-        && mine.get(..ALIKE_START) == theirs.get(..ALIKE_START)
-        && mine.get(mine.len() - ALIKE_END..) == theirs.get(theirs.len() - ALIKE_END..)
+    let long = mine.len().min(theirs.len()) >= ALIKE_START + ALIKE_TAIL;
+    long && (mine.get(..ALIKE_START) == theirs.get(..ALIKE_START)
+        && tail(mine, ALIKE_END) == tail(theirs, ALIKE_END)
+        || tail(mine, ALIKE_TAIL) == tail(theirs, ALIKE_TAIL))
+}
+
+fn tail(text: &str, length: usize) -> Option<&str> {
+    text.get(text.len().checked_sub(length)?..)
 }
 
 fn crc16(data: &[u8]) -> u16 {
@@ -835,6 +840,7 @@ mod tests {
         assert!(!real.looks_like(&real));
         assert!(!real.looks_like(&evm("0x55d3000000000000000000000000000000007956")));
         assert!(!real.looks_like(&evm("0x55d4000000000000000000000000000000007955")));
+        assert!(real.looks_like(&evm("0x0000000000000000000000000000000000197955")));
         assert!(!real.looks_like(&Address::Tron(
             *b"\x55\xd3\x98\x32\x6f\x99\x05\x9f\xf7\x75\x48\x52\x46\x99\x90\x27\xb3\x19\x79\x55"
         )));
@@ -852,7 +858,8 @@ mod tests {
         let shown = "R7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
         assert!(same_ends(shown, "R7NHxxxxxxxxxxxxxxxxxxxxxxxxxLj6t"));
         assert!(!same_ends(shown, "r7NHxxxxxxxxxxxxxxxxxxxxxxxxxLj6t"));
-        assert!(!same_ends(shown, "R7NHxxxxxxxxxxxxxxxxxxxxxxxxLj6t"));
+        assert!(same_ends(shown, "R7NHxxxxxxxxxxxxxxxxxxxxxxxxLj6t"));
+        assert!(same_ends(shown, "xxxxxxxxxxxxxxxxxxxxxxxxxxxgjLj6t"));
         assert!(!same_ends("R7NHLj6", "R7NHLj6"));
         let wallet = Address::parse(
             ChainFamily::Ton,
