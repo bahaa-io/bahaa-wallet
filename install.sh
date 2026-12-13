@@ -4,9 +4,9 @@ set -eu
 releases="https://github.com/bahaa-io/bahaa-wallet/releases/latest/download"
 target="${BAHAA_INSTALL_DIR:-$HOME/.local/bin}"
 key="-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAyFaHNPy9LcROq4u7HSd1EBGntv5ao7eawZVJRn5X+yg=
+MCowBQYDK2VwAyEA3il+FZwVqatiwxfqRkUgSFnEXb6zkvgr0M/8fyfANOY=
 -----END PUBLIC KEY-----"
-signer="bahaa-wallet ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhWhzT8vS3ETquLux0ndRARp7b+WqO3msGVSUZ+V/so"
+signer="bahaa-wallet ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN4pfhWcFamrYsMX6kZFIEhZxF2+s5L4K9DP/H8nwDTm"
 
 fail() {
   echo "Bahaa Wallet couldn't be installed: $1" >&2

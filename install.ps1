@@ -5,8 +5,8 @@
     $Releases = 'https://github.com/bahaa-io/bahaa-wallet/releases/latest/download'
     $Target = if ($env:BAHAA_INSTALL_DIR) { $env:BAHAA_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\Bahaa Wallet' }
     $Asset = 'bahaa-wallet-tui-windows-x86_64.exe'
-    $Key = "-----BEGIN PUBLIC KEY-----`nMCowBQYDK2VwAyEAyFaHNPy9LcROq4u7HSd1EBGntv5ao7eawZVJRn5X+yg=`n-----END PUBLIC KEY-----`n"
-    $Signer = "bahaa-wallet ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhWhzT8vS3ETquLux0ndRARp7b+WqO3msGVSUZ+V/so`n"
+    $Key = "-----BEGIN PUBLIC KEY-----`nMCowBQYDK2VwAyEA3il+FZwVqatiwxfqRkUgSFnEXb6zkvgr0M/8fyfANOY=`n-----END PUBLIC KEY-----`n"
+    $Signer = "bahaa-wallet ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN4pfhWcFamrYsMX6kZFIEhZxF2+s5L4K9DP/H8nwDTm`n"
     $Work = Join-Path ([IO.Path]::GetTempPath()) ('bahaa-wallet-' + [Guid]::NewGuid())
     New-Item -ItemType Directory -Path $Work | Out-Null
     try {
