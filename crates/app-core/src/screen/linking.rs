@@ -249,6 +249,12 @@ impl Review {
                 ),
             ),
         ));
+        if ctx.data.settings.developer_mode {
+            lines.push(line(
+                text::MOST_FEE,
+                format::exact(draft.fee.max(), &native),
+            ));
+        }
         if let Some(attach) = draft.attach {
             let attach = format::exact(attach, &native);
             lines.push(line(text::ATTACHED, attach.clone()));

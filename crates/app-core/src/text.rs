@@ -1409,6 +1409,16 @@ pub(crate) fn moves(what: &str, to: &str) -> String {
     format!("Sends {what} to {to}")
 }
 
+pub(crate) const FROM_LINK_NOTE: &str =
+    "Filled in from a payment link: check the coin, network, wallet, amount and memo.";
+
+pub(crate) fn plus(first: &str, second: &str) -> String {
+    format!("{first} + {second}")
+}
+
+pub(crate) const TEXT_CUT_NOTE: &str =
+    "The text is too long to show here in full. Sign only if you have read all of it in the app.";
+
 pub(crate) fn of_token(amount: &str, master: &str) -> String {
     format!("{amount} of token {master}")
 }

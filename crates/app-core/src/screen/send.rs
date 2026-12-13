@@ -44,6 +44,7 @@ enum Step {
     },
 }
 
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Send {
     source: Option<Source>,
     picked: bool,
@@ -63,6 +64,7 @@ pub(crate) struct Send {
     step: Step,
     error: Option<String>,
     search: String,
+    linked: bool,
 }
 
 impl Send {
@@ -92,6 +94,7 @@ impl Send {
             step,
             error: None,
             search: String::new(),
+            linked: false,
         }
     }
 
@@ -256,6 +259,7 @@ impl Send {
         if let Some(memo) = payment.memo {
             self.memo = memo;
         }
+        self.linked = true;
         self.recipient(payment.to, ctx)
     }
 
@@ -411,6 +415,7 @@ impl Send {
         match action {
             Action::Type(Field::To, value) => {
                 self.to_text.clone_from(value);
+                self.linked = false;
                 return self.set_to(ctx);
             }
             Action::Pick(Pick::Contact(position)) => {
@@ -533,9 +538,14 @@ impl Send {
             lines,
             form,
             notes: self
-                .cautions
-                .iter()
-                .map(|caution| note(Level::Warning, text::caution(caution, ctx)))
+                .linked
+                .then(|| note(Level::Info, text::FROM_LINK_NOTE))
+                .into_iter()
+                .chain(
+                    self.cautions
+                        .iter()
+                        .map(|caution| note(Level::Warning, text::caution(caution, ctx))),
+                )
                 .collect(),
             error: self.error.clone(),
             buttons: vec![button(text::REVIEW, Action::Submit)],

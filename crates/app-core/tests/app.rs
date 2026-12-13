@@ -1686,6 +1686,37 @@ async fn an_address_with_a_name_shows_it_on_the_review_and_a_second_enter_sends_
 }
 
 #[tokio::test]
+async fn a_pasted_payment_link_says_it_filled_in_the_form() {
+    let scratch = Scratch::new();
+    let stored = Arc::new(std::sync::Mutex::new(FRIEND.to_owned()));
+    let (app, _requests, mut view) = sending_with_ens(&scratch, &stored).await;
+    let linked = |current: &View| {
+        current
+            .page
+            .notes
+            .iter()
+            .any(|note| note.text.starts_with("Filled in from a payment link"))
+    };
+    app.act(Action::Type(
+        Field::To,
+        format!("ethereum:{FRIEND}@56?value=1500000000000000000"),
+    ));
+    let filled = until(&mut view, |current| linked(current)).await;
+    assert!(
+        filled
+            .page
+            .form
+            .iter()
+            .any(|item| format!("{item:?}").contains("1.5")),
+        "{:?}",
+        filled.page.form
+    );
+    app.act(Action::Type(Field::To, FRIEND.to_owned()));
+    until(&mut view, |current| !linked(current)).await;
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_name_is_looked_up_shown_on_the_review_and_checked_again_before_sending() {
     let scratch = Scratch::new();
     let stored = Arc::new(std::sync::Mutex::new(FRIEND.to_owned()));

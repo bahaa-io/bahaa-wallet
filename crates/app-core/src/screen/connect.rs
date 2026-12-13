@@ -523,15 +523,18 @@ impl About {
 
     fn data_page(&self, review: &DataReview, ctx: &Ctx<'_>) -> Page {
         let mut lines = self.header(ctx, &review.from, &review.network);
+        let mut notes = vec![
+            note(Level::Warning, text::not_proven(&review.domain)),
+            note(Level::Info, text::SIGN_DATA_NOTE),
+        ];
         let shown = match &review.content {
             Content::Text(written) => {
                 lines.push(line(text::KIND, text::TEXT_KIND));
-                written
-                    .lines()
-                    .take(MAX_LINES)
-                    .map(|line| to_plain_text(line, MAX_TEXT))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                let (shown, cut) = text_preview(written);
+                if cut {
+                    notes.insert(1, note(Level::Warning, text::TEXT_CUT_NOTE));
+                }
+                shown
             }
             Content::Binary(bytes) => {
                 lines.push(line(text::KIND, text::BINARY_KIND));
@@ -548,10 +551,7 @@ impl About {
         Page {
             text: Some(shown),
             lines,
-            notes: vec![
-                note(Level::Warning, text::not_proven(&review.domain)),
-                note(Level::Info, text::SIGN_DATA_NOTE),
-            ],
+            notes,
             buttons: vec![button(text::APPROVE, Action::Submit)],
             ..Page::default()
         }
@@ -772,9 +772,13 @@ fn headline(
         [
             Reading {
                 meaning: Meaning::Token { master, amount, .. },
+                amount: attached,
                 ..
             },
-        ] => token_amount(ctx, network, master, *amount),
+        ] => text::plus(
+            &token_amount(ctx, network, master, *amount),
+            &format::exact(*attached, native),
+        ),
         _ => total.map_or_else(
             || text::NO_VALUE.to_owned(),
             |total| format::exact(total, native),
@@ -859,6 +863,23 @@ fn most_of(ctx: &Ctx<'_>, review: &TxReview, spent: Option<Amount>) -> bool {
 fn mostly(spent: Amount, balance: Amount) -> bool {
     spent.units().saturating_mul(U256::from(10u8))
         >= balance.units().saturating_mul(U256::from(MOST_TENTHS))
+}
+
+fn text_preview(written: &str) -> (String, bool) {
+    let mut cut = written.lines().count() > MAX_LINES;
+    let mut shown: Vec<String> = written
+        .lines()
+        .take(MAX_LINES)
+        .map(|line| {
+            let clean = to_plain_text(line, usize::MAX);
+            cut |= clean.chars().count() > MAX_TEXT;
+            clean.chars().take(MAX_TEXT).collect()
+        })
+        .collect();
+    if cut {
+        shown.push("…".to_owned());
+    }
+    (shown.join("\n"), cut)
 }
 
 fn hex_preview(bytes: &[u8]) -> String {
@@ -1043,5 +1064,28 @@ mod tests {
         assert!(!mostly(gram("0.89"), gram("1")));
         assert_eq!(hex_preview(&[1, 2, 3]), "0102 03");
         assert!(hex_preview(&[0; 70]).ends_with(" …"));
+    }
+
+    #[test]
+    fn a_single_token_message_shows_the_coins_it_carries_too() {
+        let registry = Registry::builtin().unwrap();
+        let mut token = review(Some(quote()), &registry);
+        token
+            .readings
+            .retain(|reading| matches!(reading.meaning, Meaning::Token { .. }));
+        let page = drawn(&about(AskKind::Send), &token, 1_010);
+        let headline = page.headline.unwrap();
+        assert!(headline.starts_with("1.5 USDT + "), "{headline}");
+        assert!(headline.ends_with(" GRAM"), "{headline}");
+    }
+
+    #[test]
+    fn text_too_long_to_show_is_marked_as_cut() {
+        assert_eq!(text_preview("one\ntwo"), ("one\ntwo".to_owned(), false));
+        let (shown, cut) = text_preview(&"line\n".repeat(MAX_LINES + 1));
+        assert!(cut && shown.ends_with("\n…"));
+        let (shown, cut) = text_preview(&"x".repeat(MAX_TEXT + 1));
+        assert!(cut && shown.ends_with('…'));
+        assert!(!text_preview(&format!("a{}b", " ".repeat(MAX_TEXT))).1);
     }
 }
