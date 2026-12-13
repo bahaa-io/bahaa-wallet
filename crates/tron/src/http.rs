@@ -12,7 +12,6 @@ use url::Url;
 
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const MAX_MESSAGE: usize = 200;
-const TIMEOUT: Duration = Duration::from_secs(15);
 const BUSY: [&str; 4] = [
     "SERVER_BUSY",
     "NO_CONNECTION",
@@ -37,11 +36,7 @@ pub(crate) struct Http {
 
 impl Http {
     pub(crate) fn new(endpoints: Vec<Endpoint>, genesis: &[u8; 32]) -> Result<Self, ChainError> {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("bahaa-wallet/", env!("CARGO_PKG_VERSION")))
-            .timeout(TIMEOUT)
-            .build()
-            .map_err(|err| ChainError::Network(err.to_string()))?;
+        let client = bahaa_chain::http::client()?;
         Ok(Self {
             pool: Pool::new(endpoints),
             client,

@@ -15,6 +15,7 @@ use crate::proto::Raw;
 use crate::tx::{self, Anchor};
 
 const STALE_AFTER_MS: i64 = 60_000;
+const AHEAD_MS: i64 = 60_000;
 const PRICES_FOR: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,6 +223,12 @@ impl TronChain {
         if time_ms < now_ms().saturating_sub(STALE_AFTER_MS) {
             return Err(ChainError::Network(
                 "an endpoint is behind the chain, try again".to_owned(),
+            ));
+        }
+        if time_ms > now_ms().saturating_add(AHEAD_MS) {
+            return Err(ChainError::Network(
+                "an endpoint's clock is ahead of this computer's, check the time and try again"
+                    .to_owned(),
             ));
         }
         Ok(Anchor {

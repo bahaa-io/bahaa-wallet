@@ -242,8 +242,7 @@ impl SolanaChain {
             Some((offset, length)) if length <= MAX_CHANGES => Ok(self
                 .slice(key, offset, length)
                 .await?
-                .map(|changes| tree.recent(&changes))
-                .unwrap_or_default()),
+                .map_or_default(|changes| tree.recent(&changes))),
             _ => Ok(vec![current]),
         }
     }

@@ -56,7 +56,7 @@ impl SolanaChain {
             name_key(V2_RECORD, &domain, &RECORD_V2_CLASS)?,
             domain,
         ];
-        let found = self.accounts(&keys, None).await?;
+        let found = self.agreed_accounts(&keys).await?;
         let Some(registry) = found[3]
             .as_ref()
             .filter(|account| account.owner == NAME_SERVICE && account.data.len() >= HEADER)
@@ -94,7 +94,7 @@ impl SolanaChain {
 
     pub async fn sns_primary(&self, owner: &Key) -> Result<Option<String>, ChainError> {
         let chosen = derived(&[b"favourite_domain", owner], &NAME_OFFERS)?;
-        let found = self.accounts(&[chosen], None).await?;
+        let found = self.agreed_accounts(&[chosen]).await?;
         let Some(domain) = found[0]
             .as_ref()
             .filter(|account| account.owner == NAME_OFFERS)
@@ -104,7 +104,7 @@ impl SolanaChain {
             return Ok(None);
         };
         let found = self
-            .accounts(&[domain, reverse_key(&domain, &[0; 32])?], None)
+            .agreed_accounts(&[domain, reverse_key(&domain, &[0; 32])?])
             .await?;
         let Some(parent) = found[0]
             .as_ref()
@@ -121,7 +121,7 @@ impl SolanaChain {
                 reverse_key(&domain, &parent)?,
                 reverse_key(&parent, &[0; 32])?,
             ];
-            let found = self.accounts(&keys, None).await?;
+            let found = self.agreed_accounts(&keys).await?;
             reversed(found[0].as_ref())
                 .and_then(|sub| sub.strip_prefix('\0').map(str::to_owned))
                 .zip(reversed(found[1].as_ref()))
@@ -147,7 +147,7 @@ impl SolanaChain {
             .await?;
         let owner = rpc::key(&asset["ownership"]["owner"])?;
         let account = token_account(&owner, &TOKEN, &mint)?;
-        let found = self.accounts(&[mint, account], None).await?;
+        let found = self.agreed_accounts(&[mint, account]).await?;
         let single = Mint::read(found[0].as_ref(), &mint, bahaa_chain::now())
             .is_ok_and(|read| read.program == TOKEN && read.decimals == 0)
             && supply(found[0].as_ref()) == Some(1);

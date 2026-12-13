@@ -21,6 +21,18 @@ pub enum Failure<E> {
     Fatal(E),
 }
 
+impl<E> Failure<E> {
+    pub fn into_inner(self) -> E {
+        match self {
+            Self::Retry(err)
+            | Self::RateLimited(err, _)
+            | Self::Unreachable(err)
+            | Self::Unsupported(err)
+            | Self::Fatal(err) => err,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum PoolError<E> {
     #[error("{0}")]
@@ -112,6 +124,49 @@ impl Pool {
         Err(nothing_served(&candidates, last, failed))
     }
 
+    pub async fn call_twice<T, E, F, Fut>(
+        &self,
+        need: Option<Feature>,
+        op: F,
+    ) -> Result<Vec<T>, PoolError<E>>
+    where
+        F: Fn(Endpoint) -> Fut,
+        Fut: Future<Output = Result<T, Failure<E>>>,
+    {
+        let Pick {
+            candidates,
+            ready,
+            history,
+        } = self.ready(need)?;
+        let mut answers = Vec::with_capacity(2);
+        let mut last = None;
+        let mut failed = false;
+        for slot in ready {
+            match slot.attempt(&op, history).await {
+                Seen::Accepted(value) => {
+                    answers.push(value);
+                    if answers.len() == 2 {
+                        break;
+                    }
+                }
+                Seen::Refused(err) => return Err(PoolError::Fatal(err)),
+                Seen::Failed(err) => {
+                    failed = true;
+                    last = Some(err);
+                }
+                Seen::Skipped(err) => last = Some(err),
+            }
+        }
+        if answers.is_empty() {
+            return Err(nothing_served(&candidates, last, failed));
+        }
+        Ok(answers)
+    }
+
+    pub fn offered(&self, need: Option<Feature>) -> usize {
+        self.slots.iter().filter(|slot| serves(slot, need)).count()
+    }
+
     pub async fn call_all<T, E, F, Fut>(
         &self,
         need: Option<Feature>,
@@ -174,10 +229,7 @@ impl Pool {
         let candidates: Vec<&Slot> = self
             .slots
             .iter()
-            .filter(|slot| match need {
-                Some(feature) => slot.endpoint.has(feature),
-                None => !slot.endpoint.has(Feature::Private),
-            })
+            .filter(|slot| serves(slot, need))
             .collect();
         if candidates.is_empty() {
             return Err(PoolError::NoEndpoint);
@@ -234,6 +286,13 @@ enum Seen<T, E> {
     Refused(E),
     Failed(E),
     Skipped(E),
+}
+
+fn serves(slot: &Slot, need: Option<Feature>) -> bool {
+    match need {
+        Some(feature) => slot.endpoint.has(feature),
+        None => !slot.endpoint.has(Feature::Private),
+    }
 }
 
 fn nothing_served<E>(candidates: &[&Slot], last: Option<E>, failed: bool) -> PoolError<E> {

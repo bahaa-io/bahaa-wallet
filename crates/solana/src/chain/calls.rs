@@ -165,7 +165,8 @@ impl SolanaChain {
         let fits = wire.signatures.len() == 1
             && wire.header[0] == 1
             && wire.keys.first() == Some(&from)
-            && swap_program(&wire).map(Address::Solana) == Some(swap.call.to);
+            && swap_program(&wire).map(Address::Solana) == Some(swap.call.to)
+            && single_program(&wire);
         if !fits {
             return Err(ChainError::Invalid(
                 "the swap transaction needs other signers or calls another program",
@@ -211,13 +212,24 @@ pub fn swap_instruction(transaction: &[u8]) -> Option<(Key, Vec<u8>)> {
     Some((program, instruction.data.clone()))
 }
 
+const COMMON: [Key; 7] = [SYSTEM, TOKEN, TOKEN_2022, ASSOCIATED, BUDGET, MEMO, MEMO_V1];
+
 pub(super) fn swap_program(wire: &Wire<'_>) -> Option<Key> {
-    let common = [SYSTEM, TOKEN, TOKEN_2022, ASSOCIATED, BUDGET, MEMO, MEMO_V1];
+    programs(wire)
+        .rev()
+        .find(|program| !COMMON.contains(program))
+}
+
+fn single_program(wire: &Wire<'_>) -> bool {
+    let program = swap_program(wire);
+    wire.instructions.len() == programs(wire).count()
+        && programs(wire).all(|key| COMMON.contains(&key) || Some(key) == program)
+}
+
+fn programs<'a>(wire: &'a Wire<'_>) -> impl DoubleEndedIterator<Item = Key> + 'a {
     wire.instructions
         .iter()
-        .rev()
         .filter_map(|instruction| wire.keys.get(usize::from(instruction.program)).copied())
-        .find(|program| !common.contains(program))
 }
 
 fn judge(
@@ -573,6 +585,25 @@ mod tests {
             judged("10000", "0.1").unwrap_err(),
             ChainError::Invalid("the swap would pay less than its minimum")
         );
+    }
+
+    #[test]
+    fn a_swap_that_also_calls_another_program_is_refused() {
+        let (data, _) = swap("9", "0.1");
+        let mut wire = tx::read(&data).unwrap();
+        assert!(single_program(&wire));
+        let program = u8::try_from(wire.keys.len()).unwrap();
+        wire.keys.push([6; 32]);
+        wire.instructions.insert(
+            0,
+            tx::Compiled {
+                program,
+                accounts: vec![0],
+                data: vec![1],
+            },
+        );
+        assert_ne!(swap_program(&wire), Some([6; 32]));
+        assert!(!single_program(&wire));
     }
 
     #[test]

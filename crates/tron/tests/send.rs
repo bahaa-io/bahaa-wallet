@@ -459,12 +459,18 @@ async fn a_memo_is_signed_and_its_network_fee_quoted() {
 }
 
 #[tokio::test]
-async fn a_stale_head_block_is_not_used_as_the_anchor() {
+async fn a_stale_or_future_head_block_is_not_used_as_the_anchor() {
     let mut ledger = Ledger::new(5_000_000, 0, json!({"freeNetLimit": 600}));
     Arc::get_mut(&mut ledger).unwrap().head_age_ms = 5 * 60 * 1000;
     assert!(matches!(
         chain(&ledger).await.prepare(&send(KNOWN, "tron", "1")).await,
         Err(ChainError::Network(message)) if message.contains("behind")
+    ));
+    let mut ledger = Ledger::new(5_000_000, 0, json!({"freeNetLimit": 600}));
+    Arc::get_mut(&mut ledger).unwrap().head_age_ms = -24 * 60 * 60 * 1000;
+    assert!(matches!(
+        chain(&ledger).await.prepare(&send(KNOWN, "tron", "1")).await,
+        Err(ChainError::Network(message)) if message.contains("ahead")
     ));
 }
 

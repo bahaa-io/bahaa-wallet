@@ -187,12 +187,11 @@ impl EvmChain {
         let node = namehash(&name);
         let registry = contract(system.registry)?;
         let (owner, resolver, expiry) = try_join3(
-            self.read_with(&registry, &call("owner(bytes32)", node), None),
-            self.read_with(&registry, &call("resolver(bytes32)", node), None),
-            self.read_with(
+            self.read_agreed(&registry, &call("owner(bytes32)", node)),
+            self.read_agreed(&registry, &call("resolver(bytes32)", node)),
+            self.read_agreed(
                 &contract(system.registrar)?,
                 &call("nameExpires(uint256)", keccak256(label).0),
-                None,
             ),
         )
         .await?;
@@ -203,7 +202,7 @@ impl EvmChain {
             None
         } else {
             let reply = self
-                .read_with(&resolver, &call("addr(bytes32)", node), None)
+                .read_agreed(&resolver, &call("addr(bytes32)", node))
                 .await?;
             Some(word(&reply)?).filter(|address| *address != [0; 20])
         };
@@ -231,10 +230,9 @@ impl EvmChain {
             return Ok(None);
         }
         let reply = self
-            .read_with(
+            .read_agreed(
                 &contract(L2_REVERSE)?,
                 &for_address("nameForAddr(address)", address),
-                None,
             )
             .await?;
         named(&reply, normalize)
@@ -246,14 +244,14 @@ impl EvmChain {
         };
         let node = reverse_node(address);
         let reply = self
-            .read_with(&system.registry()?, &call("resolver(bytes32)", node), None)
+            .read_agreed(&system.registry()?, &call("resolver(bytes32)", node))
             .await?;
         let resolver = abi::address(&reply, 0).ok_or_else(ChainError::malformed)?;
         if resolver == [0; 20] {
             return Ok(None);
         }
         let reply = self
-            .read_with(&resolver, &call("name(bytes32)", node), None)
+            .read_agreed(&resolver, &call("name(bytes32)", node))
             .await?;
         Ok(named(&reply, normalize)?.filter(|name| name.ends_with(system.ending)))
     }
@@ -263,10 +261,9 @@ impl EvmChain {
             return Ok(None);
         };
         let reply = self
-            .read_with(
+            .read_agreed(
                 &contract(reader)?,
                 &for_address("reverseNameOf(address)", address),
-                None,
             )
             .await?;
         named(&reply, unstoppable_normalize)
@@ -295,7 +292,7 @@ impl EvmChain {
             lookup,
         ];
         let reply = self
-            .read_with(&contract(reader)?, &multicall(&calls), None)
+            .read_agreed(&contract(reader)?, &multicall(&calls))
             .await?;
         let (owner, exists, record) = read_unstoppable(&reply).ok_or_else(ChainError::malformed)?;
         if owner == [0; 20] {

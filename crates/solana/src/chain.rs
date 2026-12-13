@@ -80,6 +80,15 @@ impl SolanaChain {
         rpc::accounts(&reply, keys.len())
     }
 
+    async fn agreed_accounts(&self, keys: &[Key]) -> Result<Vec<Option<Account>>, ChainError> {
+        Box::pin(self.rpc.agreed(
+            "getMultipleAccounts",
+            rpc::accounts_params(keys, None),
+            |reply| rpc::accounts(reply, keys.len()),
+        ))
+        .await
+    }
+
     async fn slice(
         &self,
         key: &Key,
@@ -109,15 +118,28 @@ impl SolanaChain {
                 .copied()
                 .collect()
         };
-        let found = if wanted.is_empty() {
-            Vec::new()
-        } else {
-            self.accounts(&wanted, None).await?
-        };
         let now = now();
+        let read_all = |found: &[Option<Account>]| {
+            wanted
+                .iter()
+                .zip(found)
+                .map(|(key, account)| Mint::read(account.as_ref(), key, now))
+                .collect::<Result<Vec<Mint>, ChainError>>()
+        };
+        let minted = if wanted.is_empty() {
+            Vec::new()
+        } else if fresh {
+            Box::pin(self.rpc.agreed(
+                "getMultipleAccounts",
+                rpc::accounts_params(&wanted, None),
+                |reply| read_all(&rpc::accounts(reply, wanted.len())?),
+            ))
+            .await?
+        } else {
+            read_all(&self.accounts(&wanted, None).await?)?
+        };
         let mut read = HashMap::new();
-        for (key, account) in wanted.iter().zip(&found) {
-            let mint = Mint::read(account.as_ref(), key, now)?;
+        for (key, mint) in wanted.iter().zip(minted) {
             let address = Address::Solana(*key);
             if self
                 .decimals

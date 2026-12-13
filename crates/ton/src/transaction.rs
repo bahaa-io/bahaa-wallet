@@ -405,7 +405,7 @@ impl Transaction {
                 "the network could not carry out the transfer",
             ));
         }
-        if skipped != 0 || created != 1 {
+        if skipped != 0 || created == 0 {
             return Some(Outcome::Failed(
                 "the transfer was skipped, most likely for lack of funds",
             ));
@@ -649,13 +649,15 @@ mod tests {
 
     #[test]
     fn a_transfer_counts_only_when_the_wallet_sent_it() {
-        let sent = described(Some(compute(true)), Some(action(true, 0, 1)), false);
-        assert_eq!(
-            sent.outcome(),
-            Some(Outcome::Sent {
-                forward: U256::from(60u8)
-            })
-        );
+        for created in [1, 2, 255] {
+            let sent = described(Some(compute(true)), Some(action(true, 0, created)), false);
+            assert_eq!(
+                sent.outcome(),
+                Some(Outcome::Sent {
+                    forward: U256::from(60u8)
+                })
+            );
+        }
         let failures = [
             described(None, None, true),
             described(Some(compute(false)), None, true),
@@ -663,7 +665,7 @@ mod tests {
             described(Some(compute(true)), Some(action(false, 0, 0)), true),
             described(Some(compute(true)), Some(action(true, 0, 1)), true),
             described(Some(compute(true)), Some(action(true, 1, 0)), false),
-            described(Some(compute(true)), Some(action(true, 0, 2)), false),
+            described(Some(compute(true)), Some(action(true, 0, 0)), false),
             described(Some(compute(true)), Some(action(false, 0, 1)), false),
             described(Some(compute(true)), Some(action(true, 1, 1)), false),
             described(Some(compute(false)), Some(action(true, 0, 1)), false),

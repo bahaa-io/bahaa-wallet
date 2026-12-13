@@ -59,6 +59,71 @@ impl<D: Dialect> JsonRpc<D> {
             .await?)
     }
 
+    pub async fn agreed<T: PartialEq>(
+        &self,
+        method: &str,
+        params: Value,
+        read: impl Fn(&Value) -> Result<T, ChainError>,
+    ) -> Result<T, ChainError> {
+        let answers = self.twice(method, params, read).await?;
+        self.compared(answers, |one, other| one == other)
+    }
+
+    pub async fn twice<T>(
+        &self,
+        method: &str,
+        params: Value,
+        read: impl Fn(&Value) -> Result<T, ChainError>,
+    ) -> Result<Vec<T>, ChainError> {
+        let read = &read;
+        Ok(self
+            .pool
+            .call_twice(None, |endpoint| {
+                let attempt = self.settled(endpoint, method, params.clone());
+                async move {
+                    attempt
+                        .await
+                        .and_then(|reply| read(&reply).map_err(Failure::Retry))
+                }
+            })
+            .await?)
+    }
+
+    pub async fn answer_agreed(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<Result<Value, Value>, ChainError> {
+        let answers = self
+            .pool
+            .call_twice(None, |endpoint| {
+                self.attempt(endpoint, method, params.clone())
+            })
+            .await?;
+        self.compared(answers, |one, other| match (one, other) {
+            (Ok(one), Ok(other)) => one == other,
+            (Err(one), Err(other)) => {
+                let data = |error: &Value| error["data"].as_str().map(str::to_ascii_lowercase);
+                data(one) == data(other)
+            }
+            _ => false,
+        })
+    }
+
+    fn compared<T>(&self, answers: Vec<T>, same: impl Fn(&T, &T) -> bool) -> Result<T, ChainError> {
+        if answers.len() < 2.min(self.pool.offered(None)) {
+            return Err(ChainError::Network(
+                "only one server answered, so this can't be checked right now".to_owned(),
+            ));
+        }
+        let mut answers = answers.into_iter();
+        let first = answers.next().ok_or_else(ChainError::malformed)?;
+        if answers.any(|other| !same(&first, &other)) {
+            return Err(disagreed());
+        }
+        Ok(first)
+    }
+
     pub async fn answer(
         &self,
         method: &str,
@@ -218,4 +283,10 @@ impl<D: Dialect> JsonRpc<D> {
             .map(Ok)
             .ok_or_else(|| network("reply without a result".to_owned()))
     }
+}
+
+fn disagreed() -> ChainError {
+    ChainError::Network(
+        "two servers gave different answers, so this can't be trusted right now".to_owned(),
+    )
 }

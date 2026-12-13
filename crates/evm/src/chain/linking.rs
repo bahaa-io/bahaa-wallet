@@ -590,7 +590,7 @@ impl EvmChain {
         let gas = writes
             .iter()
             .map(|call| Gas {
-                used: call.used,
+                used: call.charged(),
                 limit: call.peak.saturating_add(call.peak / 4),
             })
             .collect();

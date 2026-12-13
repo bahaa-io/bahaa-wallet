@@ -269,6 +269,13 @@
       },
       {
         "protocol": "json-rpc",
+        "url": "https://eth.blockrazor.xyz",
+        "features": [
+          "simulate"
+        ]
+      },
+      {
+        "protocol": "json-rpc",
         "url": "https://eth.drpc.org",
         "features": [
           "simulate"

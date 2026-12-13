@@ -34,7 +34,7 @@ use crate::rpc::{Evm, Rpc, quantity};
 use crate::tx;
 
 const BALANCE_OF: &str = "70a08231";
-const DECIMALS: &str = "313ce567";
+const DECIMALS: [u8; 4] = [0x31, 0x3c, 0xe5, 0x67];
 const SYMBOL: &str = "95d89b41";
 const NAME: &str = "06fdde03";
 const PLAIN_GAS: u64 = 21_000;
@@ -97,7 +97,11 @@ impl EvmChain {
         if let Some(decimals) = self.known_decimals(contract) {
             return Ok(decimals);
         }
-        let reported = self.call_uint(contract, &format!("0x{DECIMALS}")).await?;
+        let reply = self.read_agreed(contract, &DECIMALS).await?;
+        if reply.is_empty() {
+            return Err(ChainError::Invalid("this address is not a token contract"));
+        }
+        let reported = bahaa_chain::abi::uint(&reply, 0).ok_or_else(ChainError::malformed)?;
         let decimals = u8::try_from(reported)
             .ok()
             .filter(|decimals| *decimals <= MAX_DECIMALS)
@@ -160,19 +164,31 @@ impl EvmChain {
     }
 
     async fn fees(&self) -> Result<Market, ChainError> {
-        let (history, suggested) = try_join(
-            self.rpc.call(
+        let (histories, suggested) = Box::pin(try_join(
+            self.rpc.twice(
                 "eth_feeHistory",
                 json!([format!("{HISTORY_BLOCKS:#x}"), "latest", PERCENTILES]),
+                |history| {
+                    let next = history["baseFeePerGas"]
+                        .as_array()
+                        .and_then(|fees| fees.last())
+                        .ok_or(ChainError::Unsupported("networks without EIP-1559 fees"))?;
+                    Ok((quantity(next)?, history["reward"].clone()))
+                },
             ),
-            self.rpc.call("eth_maxPriorityFeePerGas", json!([])),
-        )
+            self.rpc
+                .twice("eth_maxPriorityFeePerGas", json!([]), quantity),
+        ))
         .await?;
-        let next = history["baseFeePerGas"]
-            .as_array()
-            .and_then(|fees| fees.last())
-            .ok_or(ChainError::Unsupported("networks without EIP-1559 fees"))?;
-        Market::read(quantity(next)?, quantity(&suggested)?, &history["reward"])
+        let lowest = suggested
+            .into_iter()
+            .min()
+            .ok_or_else(ChainError::malformed)?;
+        histories
+            .iter()
+            .map(|(base, reward)| Market::read(*base, lowest, reward))
+            .reduce(|one, other| Ok(one?.lower(&other?)))
+            .ok_or_else(ChainError::malformed)?
     }
 }
 
@@ -547,6 +563,14 @@ impl Market {
         })
     }
 
+    fn lower(self, other: &Self) -> Self {
+        Self {
+            base: self.base.min(other.base),
+            tips: [0, 1, 2].map(|speed| self.tips[speed].min(other.tips[speed])),
+            levels: self.levels,
+        }
+    }
+
     pub(crate) fn normal(&self) -> (U256, U256) {
         (self.base, self.tips[1])
     }
@@ -743,12 +767,14 @@ impl Chain for EvmChain {
         if receipt.is_null() {
             let known = self
                 .rpc
-                .call("eth_getTransactionByHash", json!([id.as_str()]))
+                .twice("eth_getTransactionByHash", json!([id.as_str()]), |reply| {
+                    Ok(!reply.is_null())
+                })
                 .await?;
-            return Ok(if known.is_null() {
-                TxStatus::NotFound
-            } else {
+            return Ok(if known.contains(&true) {
                 TxStatus::Pending
+            } else {
+                TxStatus::NotFound
             });
         }
         let field = |name: &str| quantity(&receipt[name]);

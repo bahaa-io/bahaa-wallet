@@ -10,6 +10,7 @@ use crate::wallet;
 
 const SEARCH_SLACK: u64 = 3_600;
 const MAX_SEARCHED: usize = 256;
+const SETTLED: u64 = 120;
 
 impl TonChain {
     pub(super) async fn send_signed(&self, signed: &Signed) -> Result<TxId, ChainError> {
@@ -34,7 +35,15 @@ impl TonChain {
             })
             .await?
         else {
-            return Ok(TxStatus::NotFound);
+            let past = self
+                .http
+                .newest()
+                .is_some_and(|newest| u64::from(newest) > expires.saturating_add(SETTLED));
+            return Ok(if past {
+                TxStatus::NotFound
+            } else {
+                TxStatus::Pending
+            });
         };
         let forward = match first.outcome().ok_or_else(unreadable)? {
             Outcome::Failed(reason) => return Ok(TxStatus::Failed(reason.to_owned())),

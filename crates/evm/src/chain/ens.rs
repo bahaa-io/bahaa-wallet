@@ -105,7 +105,7 @@ impl EvmChain {
         for _ in 0..ROUNDS {
             let answer = self
                 .rpc
-                .answer(
+                .answer_agreed(
                     "eth_call",
                     json!([{"to": hex(to), "data": hex(&data)}, "latest"]),
                 )
@@ -344,8 +344,7 @@ fn message(body: &[u8]) -> String {
     serde_json::from_slice::<Value>(body)
         .ok()
         .and_then(|reply| reply["message"].as_str().map(str::to_owned))
-        .map(|text| to_plain_text(&text, MAX_REASON))
-        .unwrap_or_default()
+        .map_or_default(|text| to_plain_text(&text, MAX_REASON))
 }
 
 #[cfg(fuzzing)]

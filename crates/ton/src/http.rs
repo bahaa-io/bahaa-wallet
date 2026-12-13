@@ -70,6 +70,7 @@ impl Http {
         let client = reqwest::Client::builder()
             .user_agent(concat!("bahaa-wallet/", env!("CARGO_PKG_VERSION")))
             .timeout(TIMEOUT)
+            .redirect(bahaa_chain::http::https_only())
             .build()
             .map_err(|err| ChainError::Network(err.to_string()))?;
         Ok(Self {
@@ -89,6 +90,10 @@ impl Http {
 
     pub(crate) fn trust(&self, key: BlockId) {
         self.lite.trust(key);
+    }
+
+    pub(crate) fn newest(&self) -> Option<u32> {
+        self.lite.newest()
     }
 
     pub(crate) async fn run(

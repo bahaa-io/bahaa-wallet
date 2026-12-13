@@ -76,6 +76,10 @@ impl Lite {
         self.trust.key()
     }
 
+    pub(crate) fn newest(&self) -> Option<u32> {
+        self.trust.newest()
+    }
+
     pub(crate) fn trust(&self, key: BlockId) {
         self.trust.reached(key);
     }

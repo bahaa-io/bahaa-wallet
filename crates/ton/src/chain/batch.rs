@@ -547,11 +547,17 @@ impl TonChain {
                     return Ok(Meaning::ForeignToken);
                 };
                 match (read_address(holder), read_address(minter)) {
-                    (Some(holder), Some(master)) if holder == *owner => Ok(Meaning::Token {
-                        master,
-                        amount: amount(units, self.token_decimals(&master).await?)?,
-                        to,
-                    }),
+                    (Some(holder), Some(master))
+                        if holder == *owner
+                            && self.jetton_wallet(owner, &master).await.ok()
+                                == Some(message.to) =>
+                    {
+                        Ok(Meaning::Token {
+                            master,
+                            amount: amount(units, self.token_decimals(&master).await?)?,
+                            to,
+                        })
+                    }
                     _ => Ok(Meaning::ForeignToken),
                 }
             }

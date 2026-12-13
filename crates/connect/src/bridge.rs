@@ -39,6 +39,7 @@ impl Bridge {
             .user_agent(concat!("bahaa-wallet/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
+            .redirect(bahaa_chain::http::https_only())
             .build()
             .map_err(|err| ConnectError::Network(err.to_string()))?;
         Ok(Self { http, url })

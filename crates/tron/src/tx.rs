@@ -106,9 +106,7 @@ pub(crate) fn raw(
     memo: Option<&str>,
 ) -> Result<Raw, ChainError> {
     Ok(Raw {
-        data: memo
-            .map(|memo| memo.as_bytes().to_vec())
-            .unwrap_or_default(),
+        data: memo.map_or_default(|memo| memo.as_bytes().to_vec()),
         ref_block_bytes: anchor.number.to_be_bytes()[6..].to_vec(),
         ref_block_hash: anchor.id[8..16].to_vec(),
         expiration: anchor

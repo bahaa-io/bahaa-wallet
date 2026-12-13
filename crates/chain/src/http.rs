@@ -14,8 +14,19 @@ pub fn client() -> Result<Client, ChainError> {
     Client::builder()
         .user_agent(concat!("bahaa-wallet/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
+        .redirect(https_only())
         .build()
         .map_err(|err| ChainError::Network(err.to_string()))
+}
+
+pub fn https_only() -> Policy {
+    Policy::custom(|attempt| {
+        if attempt.url().scheme() == "https" && attempt.previous().len() <= MAX_REDIRECTS {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
 }
 
 pub async fn exchange(
@@ -57,13 +68,7 @@ pub fn files() -> Result<Client, ChainError> {
     Client::builder()
         .user_agent(concat!("bahaa-wallet/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
-        .redirect(Policy::custom(|attempt| {
-            if attempt.url().scheme() == "https" && attempt.previous().len() <= MAX_REDIRECTS {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        }))
+        .redirect(https_only())
         .build()
         .map_err(|err| ChainError::Network(err.to_string()))
 }

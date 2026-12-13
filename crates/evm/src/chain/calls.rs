@@ -84,6 +84,12 @@ pub(super) struct Simulated {
     logs: Vec<Log>,
 }
 
+impl Simulated {
+    pub(super) fn charged(&self) -> u64 {
+        self.used.max(self.peak.saturating_sub(self.peak / 5))
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Log {
     address: [u8; 20],
@@ -114,6 +120,19 @@ impl EvmChain {
         }
         let reply = self.rpc.call("eth_call", json!([call, "latest"])).await?;
         bytes_of(&reply)
+    }
+
+    pub(super) async fn read_agreed(
+        &self,
+        to: &[u8; 20],
+        data: &[u8],
+    ) -> Result<Vec<u8>, ChainError> {
+        Box::pin(self.rpc.agreed(
+            "eth_call",
+            json!([{"to": hex(to), "data": hex(data)}, "latest"]),
+            bytes_of,
+        ))
+        .await
     }
 
     pub async fn prepare_swap(
@@ -492,7 +511,7 @@ impl EvmChain {
             return Ok(simulated
                 .iter()
                 .map(|call| Gas {
-                    used: call.used,
+                    used: call.charged(),
                     limit: limit(call.peak),
                 })
                 .collect());
@@ -576,7 +595,7 @@ impl EvmChain {
                     .iter()
                     .zip(&limits)
                     .map(|(call, limit)| Gas {
-                        used: call.used,
+                        used: call.charged(),
                         limit: *limit,
                     })
                     .collect();
