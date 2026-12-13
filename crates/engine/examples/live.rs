@@ -374,12 +374,10 @@ impl Live {
             let label = self.label(holding.wallet).await?;
             let value = holding
                 .value
-                .map(|value| format!("  = {value} {}", portfolio.fiat.code()))
-                .unwrap_or_default();
+                .map_or_default(|value| format!("  = {value} {}", portfolio.fiat.code()));
             let staked = holding
                 .staked
-                .map(|staked| format!("  staked {staked}"))
-                .unwrap_or_default();
+                .map_or_default(|staked| format!("  staked {staked}"));
             println!(
                 "  {label}  {:<12} {} {}{staked}{value}",
                 holding.asset.network(),
@@ -508,8 +506,7 @@ impl Live {
                 ActivityKind::Received(arrival) => arrival.received.memo.as_ref(),
                 ActivityKind::Order(_) | ActivityKind::NftArrived(_) => None,
             }
-            .map(|memo| format!(" memo {memo:?}"))
-            .unwrap_or_default();
+            .map_or_default(|memo| format!(" memo {memo:?}"));
             println!("{}  {label}  {network:<12} {line}{memo}", activity.time);
         }
         Ok(())
@@ -551,8 +548,7 @@ impl Live {
             transfer
                 .memo
                 .as_ref()
-                .map(|memo| format!(" memo {memo:?}"))
-                .unwrap_or_default()
+                .map_or_default(|memo| format!(" memo {memo:?}"))
         );
         for line in draft.fee.lines() {
             println!("  fee {:?}: {} {native}", line.item, line.amount);

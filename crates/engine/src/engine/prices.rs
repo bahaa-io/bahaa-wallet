@@ -18,24 +18,19 @@ pub(super) fn empty(base: &str) -> Snapshot {
 }
 
 pub(super) fn saved(store: &Store, base: &str) -> Snapshot {
-    let quotes = store
-        .prices(base)
-        .ok()
-        .flatten()
-        .map(|saved| {
-            saved
-                .quotes
-                .into_iter()
-                .map(|quote| {
-                    let kept = Quote {
-                        price: quote.price,
-                        updated_at: quote.updated_at,
-                    };
-                    (quote.id, kept)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let quotes = store.prices(base).ok().flatten().map_or_default(|saved| {
+        saved
+            .quotes
+            .into_iter()
+            .map(|quote| {
+                let kept = Quote {
+                    price: quote.price,
+                    updated_at: quote.updated_at,
+                };
+                (quote.id, kept)
+            })
+            .collect()
+    });
     Snapshot {
         base: base.to_owned(),
         quotes,

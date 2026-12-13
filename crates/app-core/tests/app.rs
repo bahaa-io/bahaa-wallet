@@ -136,8 +136,7 @@ fn typed(view: &View, field: Field) -> String {
     view.page
         .inputs()
         .find(|input| input.field == field)
-        .map(|input| input.value.text().to_owned())
-        .unwrap_or_default()
+        .map_or_default(|input| input.value.text().to_owned())
 }
 
 fn set_password(app: &App) {
@@ -1651,7 +1650,7 @@ async fn sending_with_ens(
 }
 
 #[tokio::test]
-async fn an_address_with_a_name_shows_it_while_typing_and_on_the_review() {
+async fn an_address_with_a_name_shows_it_on_the_review_and_a_second_enter_sends_once() {
     let scratch = Scratch::new();
     let stored = Arc::new(std::sync::Mutex::new(FRIEND.to_owned()));
     let (app, _requests, mut view) = sending_with_ens(&scratch, &stored).await;
@@ -1676,6 +1675,13 @@ async fn an_address_with_a_name_shows_it_while_typing_and_on_the_review() {
         "{:?}",
         review.page.lines
     );
+    app.act(Action::Submit);
+    at(&mut view, PageId::Confirm).await;
+    app.act(Action::Type(Field::Password, PASSWORD.to_owned()));
+    app.act(Action::Submit);
+    app.act(Action::Submit);
+    let sent = at(&mut view, PageId::Sent).await;
+    assert_eq!(sent.page.error, None);
     app.shutdown().await.unwrap();
 }
 

@@ -197,8 +197,7 @@ impl Swap {
         let owner = self
             .source
             .as_ref()
-            .map(|source| ctx.wallet_name(source.wallet))
-            .unwrap_or_default();
+            .map_or_default(|source| ctx.wallet_name(source.wallet));
         text::side(
             &ctx.symbol(asset),
             &ctx.network_name(asset.network()),
@@ -328,8 +327,7 @@ impl Swap {
         let owner = self
             .source
             .as_ref()
-            .map(|source| ctx.wallet_name(source.wallet))
-            .unwrap_or_default();
+            .map_or_default(|source| ctx.wallet_name(source.wallet));
         let mut lines = vec![
             line(text::PROVIDER, text::custody(route.method, route.provider)),
             line(
@@ -757,8 +755,8 @@ impl Screen for Swap {
                     id: swap.id,
                 };
             }
-            Outcome::Sent(Err(EngineError::DraftExpired | EngineError::UnknownDraft))
-            | Outcome::Ordered(Err(EngineError::DraftExpired | EngineError::UnknownDraft)) => {
+            Outcome::Sent(Err(EngineError::DraftExpired))
+            | Outcome::Ordered(Err(EngineError::DraftExpired)) => {
                 self.routes = None;
                 self.step = Step::Compose;
                 self.error = Some(text::QUOTE_EXPIRED.to_owned());

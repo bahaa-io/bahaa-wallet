@@ -439,8 +439,7 @@ impl Store {
                 let stored = seal
                     .get(check.as_str())
                     .map_err(database)?
-                    .map(|value| value.value().to_vec())
-                    .unwrap_or_default();
+                    .map_or_default(|value| value.value().to_vec());
                 if key
                     .open(SEAL.name(), &check, &stored)
                     .ok()

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bahaa_chain::{ChainError, Gateways, NameRecord, Replace};
 use bahaa_config::{ConfigError, Registry, Settings};
@@ -61,6 +61,7 @@ use tokens::TokenRead;
 const VAULT_FILE: &str = "vault.bin";
 const STORE_FILE: &str = "wallet.redb";
 const QUEUE: usize = 32;
+const LOCK_CHECK: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
@@ -113,7 +114,9 @@ pub enum EngineError {
     Swap(#[from] SwapError),
     #[error(transparent)]
     Connect(#[from] ConnectError),
-    #[error("there is no such send waiting for confirmation, prepare it again")]
+    #[error(
+        "this send is no longer waiting for confirmation and may have gone out already, check Activity before sending it again"
+    )]
     UnknownDraft,
     #[error("this fee quote has expired, prepare the send again")]
     DraftExpired,
@@ -851,7 +854,7 @@ struct Worker {
     scanning: BTreeMap<NetworkId, JoinHandle<()>>,
     loaded: BTreeSet<NetworkId>,
     scanned: BTreeSet<NetworkId>,
-    deadline: Option<Instant>,
+    deadline: Option<(Instant, SystemTime)>,
     next_refresh: Option<Instant>,
     unit: Duration,
     refresh_every: Duration,
@@ -920,7 +923,9 @@ async fn at(moment: Option<Instant>) {
 impl Worker {
     async fn run(mut self) {
         let shutdown = loop {
-            let deadline = self.deadline;
+            let deadline = self
+                .deadline
+                .map(|(at, _)| at.min(Instant::now() + LOCK_CHECK));
             let next_refresh = self.next_refresh;
             let next_track = self.next_track;
             let next_poll = self.next_poll;
@@ -932,13 +937,20 @@ impl Worker {
                     None => break None,
                     Some(Command::Shutdown(reply)) => break Some(reply),
                     Some(command) => {
+                        if self.overdue() {
+                            self.lock();
+                        }
                         if command.is_activity() {
                             self.activity();
                         }
                         self.handle(command).await;
                     }
                 },
-                () = at(deadline) => self.lock(),
+                () = at(deadline) => {
+                    if self.overdue() {
+                        self.lock();
+                    }
+                }
                 () = at(next_refresh) => self.start_refresh(),
                 () = at(next_track) => self.start_tracking(),
                 () = at(next_poll) => self.start_polling(),
@@ -1862,9 +1874,14 @@ impl Worker {
 
     fn activity(&mut self) {
         if self.unlocked() {
-            let minutes = u32::from(self.settings.lock_after_minutes);
-            self.deadline = Some(Instant::now() + self.unit * minutes);
+            let wait = self.unit * u32::from(self.settings.lock_after_minutes);
+            self.deadline = Some((Instant::now() + wait, SystemTime::now() + wait));
         }
+    }
+
+    fn overdue(&self) -> bool {
+        self.deadline
+            .is_some_and(|(at, wall)| Instant::now() >= at || SystemTime::now() >= wall)
     }
 
     fn set_state(&self, state: State) {

@@ -45,7 +45,7 @@ struct Meta {
 
 pub(crate) fn read(body: &[u8]) -> Result<Vec<Point>, MarketError> {
     let (rows, meta) = protocol::open::<Vec<Vec<Box<RawValue>>>, Meta>(body)?;
-    let columns = meta.map(|meta| meta.columns).unwrap_or_default();
+    let columns = meta.map_or_default(|meta| meta.columns);
     let column = |name: &str| {
         columns
             .iter()

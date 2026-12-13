@@ -209,6 +209,26 @@ fn revealing_a_phrase_asks_for_the_password_again() {
 }
 
 #[test]
+fn a_vault_file_swapped_while_unlocked_does_not_approve_anything() {
+    let (scratch, other) = (Scratch::new(), Scratch::new());
+    let mut keyring = scratch.keyring();
+    keyring.create(PASSWORD).unwrap();
+    let id = keyring.import(HARDHAT, "").unwrap();
+    other.keyring().create(b"known to someone else").unwrap();
+    std::fs::copy(other.vault(), scratch.vault()).unwrap();
+    assert_eq!(
+        keyring
+            .check_password(b"known to someone else")
+            .unwrap_err(),
+        KeyringError::WrongPassword
+    );
+    assert!(matches!(
+        keyring.reveal(id, b"known to someone else"),
+        Err(KeyringError::WrongPassword)
+    ));
+}
+
+#[test]
 fn changing_the_password_keeps_every_wallet() {
     let scratch = Scratch::new();
     let mut keyring = scratch.keyring();

@@ -1140,7 +1140,7 @@ impl Worker {
 
     fn picked(&self, id: SwapId, index: usize) -> Result<Picked, EngineError> {
         self.ensure_unlocked()?;
-        let prepared = self.swap_drafts.get(&id).ok_or(EngineError::UnknownDraft)?;
+        let prepared = self.swap_drafts.get(&id).ok_or(EngineError::DraftExpired)?;
         if Instant::now() >= prepared.expires {
             return Err(EngineError::DraftExpired);
         }

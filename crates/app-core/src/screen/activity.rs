@@ -618,8 +618,7 @@ fn nft_action(ctx: &Ctx<'_>, address: Address, asset: &AssetId, action: &Action)
     let network = asset.network();
     let shown = asset
         .nft()
-        .map(|nft| ctx.shown(nft.address(), network))
-        .unwrap_or_default();
+        .map_or_default(|nft| ctx.shown(nft.address(), network));
     match action {
         Action::Copy => Reply::request(Request::Copy(shown)),
         Action::Explore => ctx.network(network).map_or_else(Reply::default, |network| {

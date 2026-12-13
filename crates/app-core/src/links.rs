@@ -55,7 +55,7 @@ pub(crate) fn request(
     let memo = memo.map(encode);
     match network.kind {
         ChainKind::Evm { chain_id, .. } => {
-            let units = amount.map(|amount| amount.units()).unwrap_or_default();
+            let units = amount.map_or_default(|amount| amount.units());
             match asset.contract() {
                 None => format!("{EVM}{to}@{chain_id}?value={units}"),
                 Some(token) => {

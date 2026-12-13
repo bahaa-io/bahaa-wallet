@@ -117,6 +117,19 @@ pub(crate) enum Loaded {
     Swaps(Vec<SwapRecord>),
 }
 
+impl Call {
+    pub(crate) fn signs(&self) -> bool {
+        matches!(
+            self,
+            Self::Confirm(..)
+                | Self::ConfirmOrder(..)
+                | Self::ConfirmLink(..)
+                | Self::ApproveApp(..)
+                | Self::ApproveRequest(..)
+        )
+    }
+}
+
 pub(crate) async fn run(engine: &Engine, call: Call) -> Outcome {
     match call {
         Call::Create(password) => done(engine.create(password).await),

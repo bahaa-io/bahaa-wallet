@@ -13,6 +13,8 @@ use thiserror::Error;
 
 use crate::payload::{self, Contents, Entry, Phrase};
 
+const SAME_VAULT: &[u8] = b"bahaa same vault";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WalletId(u32);
 
@@ -461,8 +463,12 @@ impl Keyring {
     }
 
     fn verify(&self, password: &[u8]) -> Result<(), KeyringError> {
+        let session = self.session()?;
         let file = bahaa_vault::read(&self.path)?;
-        Vault::open(&file, password)?;
+        let (opened, _) = Vault::open(&file, password)?;
+        if opened.subkey(SAME_VAULT)? != session.vault.subkey(SAME_VAULT)? {
+            return Err(KeyringError::WrongPassword);
+        }
         Ok(())
     }
 

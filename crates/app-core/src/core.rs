@@ -391,6 +391,7 @@ pub(crate) struct Core {
     counter: u64,
     updates_checked: bool,
     pending: Option<u64>,
+    signing: Option<u64>,
     clipboard: u64,
     handled: u64,
 }
@@ -410,6 +411,7 @@ impl Core {
             counter: GLOBAL,
             updates_checked: false,
             pending: None,
+            signing: None,
             clipboard: 0,
             handled: 0,
         }
@@ -527,6 +529,12 @@ impl Core {
     }
 
     fn act(&mut self, action: &Action) -> Vec<Effect> {
+        if self.pending.is_some()
+            && self.signing == self.pending
+            && !matches!(action, Action::Dismiss(_) | Action::Quit)
+        {
+            return Vec::new();
+        }
         match action {
             Action::Dismiss(id) => {
                 self.toasts.retain(|(toast, _)| toast.id != *id);
@@ -636,6 +644,7 @@ impl Core {
         if let Some(call) = reply.call {
             self.counter += 1;
             self.pending = Some(self.counter);
+            self.signing = call.signs().then_some(self.counter);
             effects.push(Effect::Call(self.counter, call));
         }
         effects

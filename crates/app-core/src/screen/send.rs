@@ -232,9 +232,15 @@ impl Send {
             None => AssetId::Native(network),
         };
         if self.source.as_ref().map(|source| &source.asset) != Some(&asset) {
-            let Some(holding) = super::spendable(ctx)
+            let held: Vec<&Holding> = super::spendable(ctx)
                 .into_iter()
-                .find(|holding| holding.asset == asset)
+                .filter(|holding| holding.asset == asset)
+                .collect();
+            let chosen = self.source.as_ref().map(|source| source.wallet);
+            let Some(holding) = held
+                .iter()
+                .find(|holding| Some(holding.wallet) == chosen)
+                .or(held.first())
             else {
                 self.to_problem = Some(text::no_funds(&ctx.symbol(&asset)));
                 return Reply::default();
@@ -805,7 +811,7 @@ impl Screen for Send {
                     id: tx.id,
                 };
             }
-            Outcome::Sent(Err(EngineError::DraftExpired | EngineError::UnknownDraft)) => {
+            Outcome::Sent(Err(EngineError::DraftExpired)) => {
                 if let Step::Confirm { draft, .. } = &self.step {
                     self.step = Step::Review {
                         draft: draft.clone(),
