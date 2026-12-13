@@ -12,6 +12,7 @@ targets = [
 yanked = "deny"
 ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste is a finished build-time macro used by alloy-primitives; no runtime code, no known flaw" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 under crypto_box enables AVX-512 only with a nightly cfg we never set; 5.x is updated" },
 ]
 
 [licenses]
