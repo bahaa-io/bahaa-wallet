@@ -101,7 +101,7 @@ jobs:
       - name: Sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-          TRUSTED_KEY: c8568734fcbd2dc44eab8bbb1d27751011a7b6fe5aa3b79ac19549467e57fb28
+          TRUSTED_KEY: de297e159c15a9ab62c317ea4645204859c45dbeb392f82bd0cffc7f27c034e6
         run: |
           umask 077
           key="$RUNNER_TEMP/release-signing-key.pem"
@@ -144,7 +144,7 @@ jobs:
           openssl pkey -in "$key" -pubout -out "$public"
           rm -f "$key" "$RUNNER_TEMP/sshsig.blob"
           openssl pkeyutl -verify -pubin -inkey "$public" -rawin -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
-          printf 'bahaa-wallet ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhWhzT8vS3ETquLux0ndRARp7b+WqO3msGVSUZ+V/so\n' > "$RUNNER_TEMP/allowed_signers"
+          python3 -c 'import base64, sys; key = bytes.fromhex(sys.argv[1]); part = lambda data: len(data).to_bytes(4, "big") + data; print("bahaa-wallet ssh-ed25519 " + base64.b64encode(part(b"ssh-ed25519") + part(key)).decode())' "$TRUSTED_KEY" > "$RUNNER_TEMP/allowed_signers"
           ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I bahaa-wallet -n file -s dist/SHA256SUMS.sshsig < dist/SHA256SUMS
       - name: Changes since the last release
         run: |
