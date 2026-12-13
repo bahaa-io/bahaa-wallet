@@ -730,9 +730,9 @@
     "global_id": -239,
     "zero_state": "17a3a92992aabea785a7a090985a265cd31f323d849da51239737e321fb05569",
     "checkpoint": {
-      "seqno": 105544583,
-      "root_hash": "433a5a034a7026757088427ee5b6fa3e806974dc9683be88d7c8e81a455f8f23",
-      "file_hash": "0a5714b7cb991c4d4168dfafde98c6b4c3012bb653814147061d570422ac4523"
+      "seqno": 111518160,
+      "root_hash": "4c93301bd691da5e636d4f3ea3166e51f63d8db66d6a20565b78a8ccea46b444",
+      "file_hash": "cbdde9d39fdd937eddb2fcffc38d8e056e792a7176ef9749f41c2574df29b731"
     },
     "testnet": false,
     "native": {
@@ -898,8 +898,8 @@
     "family": "bitcoin",
     "genesis": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
     "checkpoint": {
-      "height": 973728,
-      "hash": "0000000000000000000104150b08ff89bbb2d11bab42c245c82b8165ab2e2c11"
+      "height": 977760,
+      "hash": "0000000000000000000141189eb49e8b217f8e8dc9871358c4661d9f13f345cc"
     },
     "pow_limit": "1d00ffff",
     "testnet": false,
@@ -1026,9 +1026,9 @@
     "global_id": -3,
     "zero_state": "823f81f306ff02694f935cf5021548e3ce2b86b529812af6a12148879e95a128",
     "checkpoint": {
-      "seqno": 98150153,
-      "root_hash": "e2810d757d721bc242cf53f9e0bf656a73f9cf6e3a32800aa2fac40e17aca730",
-      "file_hash": "c50c9f80bd3546d897a0ff8342aa6c60efd83a1160a0a683f8161ec0cb3bc1c7"
+      "seqno": 104017521,
+      "root_hash": "0ef232e3d4b477e2953fe37151c38e5a5a9dad692f62b43ea99cdd9ead6f3b20",
+      "file_hash": "af60740fa17f7fc60da242d0b0e92aca705b2bf13f4e5654e52d9070d1f3bc73"
     },
     "testnet": true,
     "native": {
