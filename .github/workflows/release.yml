@@ -83,6 +83,7 @@ jobs:
     name: Publish
     needs: build
     runs-on: ubuntu-22.04
+    environment: release
     permissions:
       contents: write
     steps:
@@ -113,9 +114,38 @@ jobs:
             exit 1
           fi
           openssl pkeyutl -sign -inkey "$key" -rawin -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
+          python3 - "$key" "$TRUSTED_KEY" dist/SHA256SUMS dist/SHA256SUMS.sshsig "$RUNNER_TEMP/sshsig.blob" <<'PY'
+          import base64, hashlib, subprocess, sys
+          key, public, path, out, blob_path = sys.argv[1:6]
+          def string(data):
+              return len(data).to_bytes(4, "big") + data
+          with open(path, "rb") as file:
+              digest = hashlib.sha512(file.read()).digest()
+          blob = b"SSHSIG" + string(b"file") + string(b"") + string(b"sha512") + string(digest)
+          with open(blob_path, "wb") as file:
+              file.write(blob)
+          signature = subprocess.run(
+              ["openssl", "pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", blob_path],
+              capture_output=True, check=True,
+          ).stdout
+          if len(signature) != 64:
+              sys.exit("the SSH signature has the wrong size")
+          wire = (
+              b"SSHSIG" + (1).to_bytes(4, "big")
+              + string(string(b"ssh-ed25519") + string(bytes.fromhex(public)))
+              + string(b"file") + string(b"") + string(b"sha512")
+              + string(string(b"ssh-ed25519") + string(signature))
+          )
+          text = base64.b64encode(wire).decode()
+          lines = [text[i:i + 76] for i in range(0, len(text), 76)]
+          with open(out, "w") as file:
+              file.write("-----BEGIN SSH SIGNATURE-----\n" + "\n".join(lines) + "\n-----END SSH SIGNATURE-----\n")
+          PY
           openssl pkey -in "$key" -pubout -out "$public"
-          rm -f "$key"
+          rm -f "$key" "$RUNNER_TEMP/sshsig.blob"
           openssl pkeyutl -verify -pubin -inkey "$public" -rawin -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
+          printf 'bahaa-wallet ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMhWhzT8vS3ETquLux0ndRARp7b+WqO3msGVSUZ+V/so\n' > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I bahaa-wallet -n file -s dist/SHA256SUMS.sshsig < dist/SHA256SUMS
       - name: Changes since the last release
         run: |
           previous=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
