@@ -64,6 +64,7 @@ pub(crate) const UPDATE_TOO_BIG: &str = "the download is larger than any release
 pub(crate) const UPDATE_UNSIGNED: &str = "the release isn't signed with the Bahaa release key";
 pub(crate) const UPDATE_MISSING: &str = "the release has no build for this computer";
 pub(crate) const UPDATE_DAMAGED: &str = "the download doesn't match its signed checksum";
+pub(crate) const UPDATE_VERSION: &str = "the download is not the version it was offered as";
 pub(crate) const UPDATE_REPLACE: &str =
     "the app file couldn't be replaced, check that its folder is writable";
 

@@ -2,6 +2,7 @@ use std::env::consts::{ARCH, EXE_SUFFIX, OS};
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use bahaa_app_core::to_plain_text;
@@ -94,7 +95,8 @@ pub(crate) async fn install(release: Release) -> Result<Version, &'static str> {
     if !format!("{:x}", Sha256::digest(&binary)).eq_ignore_ascii_case(&release.digest) {
         return Err(hints::UPDATE_DAMAGED);
     }
-    tokio::task::spawn_blocking(move || replace(&binary))
+    let version = release.version.clone();
+    tokio::task::spawn_blocking(move || replace(&binary, &version))
         .await
         .map_err(|_| hints::UPDATE_REPLACE)??;
     Ok(release.version)
@@ -193,16 +195,34 @@ async fn fetch(client: &reqwest::Client, url: &str, limit: usize) -> Result<Vec<
     Ok(body)
 }
 
-fn replace(binary: &[u8]) -> Result<(), &'static str> {
+fn replace(binary: &[u8], version: &Version) -> Result<(), &'static str> {
     let mut random = [0u8; 8];
     getrandom::fill(&mut random).map_err(|_| hints::UPDATE_REPLACE)?;
     let path = std::env::temp_dir().join(format!(
         "bahaa-wallet-update-{:016x}{EXE_SUFFIX}",
         u64::from_le_bytes(random)
     ));
-    let written = write_new(&path, binary).and_then(|()| self_replace::self_replace(&path));
+    let written = write_new(&path, binary)
+        .map_err(|_| hints::UPDATE_REPLACE)
+        .and_then(|()| claims(&path, version))
+        .and_then(|()| self_replace::self_replace(&path).map_err(|_| hints::UPDATE_REPLACE));
     let _ = std::fs::remove_file(&path);
-    written.map_err(|_| hints::UPDATE_REPLACE)
+    written
+}
+
+fn claims(path: &Path, version: &Version) -> Result<(), &'static str> {
+    let output = Command::new(path)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| hints::UPDATE_REPLACE)?;
+    let expected = format!("{} {version}", env!("CARGO_BIN_NAME"));
+    if output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == expected {
+        Ok(())
+    } else {
+        Err(hints::UPDATE_VERSION)
+    }
 }
 
 fn write_new(path: &Path, binary: &[u8]) -> std::io::Result<()> {
@@ -307,5 +327,18 @@ pub(crate) mod tests {
             checksum(sums, &signature, &RELEASE_KEY, LINUX),
             Err(hints::UPDATE_UNSIGNED)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_download_must_report_the_version_it_was_offered_as() {
+        let path = std::env::temp_dir().join(format!("bahaa-wallet-claims-{}", std::process::id()));
+        let script = format!("#!/bin/sh\necho {} 1.2.3\n", env!("CARGO_BIN_NAME"));
+        write_new(&path, script.as_bytes()).unwrap();
+        let offered = claims(&path, &Version::parse("1.2.3").unwrap());
+        let older = claims(&path, &Version::parse("1.2.4").unwrap());
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(offered, Ok(()));
+        assert_eq!(older, Err(hints::UPDATE_VERSION));
     }
 }
